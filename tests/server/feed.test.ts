@@ -212,6 +212,66 @@ describe("getUploadsFeed", () => {
     expect(feed.videos.map((v) => v.videoId)).toEqual(["good"]); // stale, but not dropped
   });
 
+  it("lists each video once when the subscription list repeats a channel", () => {
+    // Subscriptions.list pages can repeat a channel across a page boundary.
+    seedChannels([
+      { channelId: "C1", title: "Chan One" },
+      { channelId: "C1", title: "Chan One" },
+    ]);
+    let fetchedUrls: number = 0;
+    mocks.fetchAll = (requests) => {
+      fetchedUrls += requests.length;
+      return requests.map(() =>
+        httpResponse(
+          200,
+          channelRss([
+            {
+              videoId: "v1",
+              channelId: "C1",
+              publishedAt: "2026-06-20T10:00:00+00:00",
+            },
+          ]),
+        ),
+      );
+    };
+
+    const feed = getUploadsFeed(false);
+
+    expect(feed.videos.map((v) => v.videoId)).toEqual(["v1"]);
+    expect(feed.totalChannels).toBe(1);
+    expect(fetchedUrls).toBe(1);
+  });
+
+  it("lists each video once when a channel's RSS repeats an entry", () => {
+    seedChannels([{ channelId: "C1", title: "Chan One" }]);
+    respondPerChannel({
+      C1: httpResponse(
+        200,
+        channelRss([
+          {
+            videoId: "v1",
+            channelId: "C1",
+            publishedAt: "2026-06-20T10:00:00+00:00",
+          },
+          {
+            videoId: "v2",
+            channelId: "C1",
+            publishedAt: "2026-06-19T10:00:00+00:00",
+          },
+          {
+            videoId: "v1",
+            channelId: "C1",
+            publishedAt: "2026-06-20T10:00:00+00:00",
+          },
+        ]),
+      ),
+    });
+
+    const feed = getUploadsFeed(false);
+
+    expect(feed.videos.map((v) => v.videoId)).toEqual(["v1", "v2"]);
+  });
+
   it("returns an empty feed when there are no subscriptions", () => {
     seedChannels([]);
     const feed = getUploadsFeed(false);

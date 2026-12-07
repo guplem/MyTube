@@ -43,7 +43,12 @@ export function getUploadsFeed(
   forceRefresh: boolean,
   stopwatch?: Stopwatch,
 ): UploadsFeed {
-  const channels = getSubscriptionChannels(forceRefresh);
+  // Subscriptions.list pages can repeat a channel across a page boundary, and
+  // the list stays cached for a day, so drop repeats before any fetch.
+  const channels = uniqueBy(
+    getSubscriptionChannels(forceRefresh),
+    (channel) => channel.channelId,
+  );
   stopwatch?.lap("channels", channels.length + " subscriptions");
   if (channels.length === 0)
     return { videos: [], failedChannels: 0, totalChannels: 0 };
@@ -112,9 +117,12 @@ export function getUploadsFeed(
     }
   }
 
-  videos.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+  // A channel's RSS can list one video twice. A repeat gives the feed two cards
+  // and an inflated total, so keep the first copy of each video.
+  const uniqueVideos: Video[] = uniqueBy(videos, (video) => video.videoId);
+  uniqueVideos.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
   return {
-    videos,
+    videos: uniqueVideos,
     failedChannels: failed.length,
     totalChannels: channels.length,
   };
@@ -170,6 +178,16 @@ function fetchChannels(
     putAllChunked(cache, lastGood, LAST_GOOD_TTL_SECONDS);
   }
   return failed;
+}
+
+function uniqueBy<T>(items: T[], keyOf: (item: T) => string): T[] {
+  const seen: Set<string> = new Set();
+  return items.filter((item: T): boolean => {
+    const key: string = keyOf(item);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 function getAllChunked(
