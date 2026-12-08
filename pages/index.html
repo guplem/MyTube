@@ -7,10 +7,37 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>MyTube</title>
+    <meta
+      name="description"
+      content="Your subscriptions, playlists, and history. No home feed."
+    />
     <meta name="theme-color" content="#0f0f0f" />
+    <meta name="color-scheme" content="dark" />
     <link rel="manifest" href="manifest.webmanifest" />
-    <link rel="icon" type="image/png" href="icon-192.png" />
-    <link rel="apple-touch-icon" href="icon-192.png" />
+    <link rel="icon" type="image/svg+xml" href="icon.svg" />
+    <link
+      rel="icon"
+      type="image/png"
+      sizes="32x32"
+      href="icons/favicon-32.png"
+    />
+    <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+    <!-- iOS reads no manifest icons, and it paints transparent corners black,
+         so this icon is a full square. -->
+    <link
+      rel="apple-touch-icon"
+      sizes="180x180"
+      href="icons/apple-touch-icon.png"
+    />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="MyTube" />
+    <!-- The body pads itself out of the safe areas (below), so the status
+         bar can sit over the page. -->
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
     <!-- Installable wrapper for the Apps Script web app. Chrome installs a site
          only when the top page links a manifest, and Apps Script gives us no
          control over its own top page. So this page is the top page and frames
@@ -59,8 +86,9 @@
       // The app's state (screen, open video) lives in its URL params, but the
       // app can change only its own framed URL. So this page passes its own
       // params down on load (a reload or a shared link reopens the same
-      // screen), and the app posts each new screen up here
-      // (src/shared/wrapperUrl.ts). replaceState, never pushState: the
+      // screen, and a shortcut or an Android share lands here with its own
+      // params; see manifest.webmanifest), and the app posts each new screen
+      // up here (src/shared/wrapperUrl.ts). replaceState, never pushState: the
       // framed page already adds the back/forward entries.
       var APP_URL =
         "https://script.google.com/macros/s/AKfycbxKXGIgGhnj4jFBsx9KvMLQW9tRbVToQN2jfyZXrGRcWUynjrX6oWBnUDleJZlvT9E1/exec";

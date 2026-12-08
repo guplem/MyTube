@@ -493,6 +493,15 @@ records.
   site, because `setFaviconUrl` accepts only a public PNG/ICO URL (no `data:`,
   no SVG). Wrap that call in `try`: Google fetches the icon while it builds the
   page and throws when it cannot.
+- **Never change the manifest `id` (`/MyTube/`).** Chrome resolves `id`
+  against the origin, not the manifest URL, so `"./"` would name the site
+  root. A different `id` makes Chrome treat the installed app as another app.
+  `tests/pages/manifest.test.ts` pins the `id`, the shortcuts and the share target.
+- **A share arrives as launch params, with no service worker.** The manifest's
+  `share_target` is a GET to the wrapper, so `?title=&text=&url=` reaches the
+  app through the same `location.search` pass-through. The first render reads it with
+  `sharedLinkFromParams` (`src/shared/sharedLink.ts`). Any `view` param means
+  "not a share", because the playlist screen also uses `title`.
 - **`google.script.history` cannot reach the wrapper's address bar.** It
   changes only the framed Apps Script page's URL. So `src/ui/urlState.ts` also
   posts each screen's params to `window.top` (`src/shared/wrapperUrl.ts`), and

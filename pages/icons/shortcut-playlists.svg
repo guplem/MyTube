@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <!-- The Playlists shortcut, in the app icon's style: the dark tile, the red screen,
+       and a white glyph. Maskable: the screen stays inside the round safe zone
+       (radius 38.4). Source of the PNG of the same name. Render it with resvg (for example the @resvg/resvg-js npm package) at the size in the manifest. -->
+  <rect width="96" height="96" fill="#0f0f0f" />
+  <rect x="16" y="25" width="64" height="46" rx="11" fill="#ff0033" />
+  <g transform="translate(48 48) scale(1.25) translate(-13 -13)">
+    <g stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M4 6h12M4 12h12M4 18h8" /><path d="M18 14v6l4-3z" fill="#ffffff" /></g>
+  </g>
+</svg>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- The app icon (src/ui/icon.svg) with square corners: iOS rounds the
+       corners itself and paints transparent ones black. Source of the PNG of the same name. Render it with resvg (for example the @resvg/resvg-js npm package) at the size in the manifest. -->
+  <rect width="64" height="64" fill="#0f0f0f" />
+  <rect x="8" y="15" width="48" height="34" rx="9" fill="#ff0033" />
+  <circle cx="32" cy="27.5" r="5.5" fill="#ffffff" />
+  <path d="M21 42 a11 9 0 0 1 22 0 Z" fill="#ffffff" />
+</svg>

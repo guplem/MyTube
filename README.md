@@ -212,6 +212,28 @@ your own copy, change the app URL in `pages/index.html` and the icon URL in
 The wrapper's address bar follows the app: it shows the open screen and video,
 so a reload or a copied link opens the same video.
 
+On Android with Chrome, the installed app also offers these:
+
+- **Share target:** in the YouTube app or in the browser, tap **Share**, then
+  **MyTube**. MyTube opens that video. It reads `youtu.be`,
+  `youtube.com/watch`, `m.youtube.com`, and Shorts links, and opens a playlist
+  link on its playlist. For any other share, MyTube opens its first screen and
+  shows a short notice.
+- **Shortcuts:** a long press on the icon shows **Feed**, **Watch Later**,
+  **Playlists**, and **History**. Drag a shortcut to the home screen to keep it
+  there.
+
+An app that you installed before these were added does not get the share
+target by itself: Android reads it only at install time. Remove MyTube from the
+home screen, then reinstall it from the URL above. The shortcuts and the new
+icons arrive when Chrome updates the installed app, some time after it opens. A
+reinstall gives them at once. The manifest `id` stays the same as before, so
+Chrome updates the installed app and does not install a second copy.
+
+The icon PNGs in `pages/` and `pages/icons/` are rendered with resvg (an SVG
+renderer) from `pages/icon.svg` or from the SVG file of the same name. Render
+them again after you change an SVG.
+
 ## Troubleshooting
 
 - **"No valid .clasp.json"** — the file is in `dist/` instead of the root; see
