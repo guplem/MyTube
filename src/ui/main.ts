@@ -11,6 +11,7 @@ import { shouldSuggestWatched } from "../shared/videoProgress";
 import { watchLaterAfterSeenToggle } from "../shared/watchLaterAfterSeen";
 import { pickDisplayTitle } from "../shared/dearrow";
 import { shuffled } from "../shared/shuffle";
+import { sharedLinkFromParams, type SharedLink } from "../shared/sharedLink";
 import {
   getHistory,
   getPlaylists,
@@ -1342,6 +1343,23 @@ function screenFromParams(params: UrlParams): Screen {
   }
 }
 
+// A link shared from another app (src/shared/sharedLink.ts). The video plays
+// like a reloaded player link: its queue is the video alone.
+function screenForSharedLink(shared: SharedLink): Screen {
+  switch (shared.kind) {
+    case "video":
+      return {
+        view: "player",
+        videoId: shared.videoId,
+        context: { source: "feed" },
+      };
+    case "playlist":
+      return { view: "playlist", playlistId: shared.playlistId, title: "" };
+    default:
+      return DEFAULT_SCREEN;
+  }
+}
+
 function playerContextFromParams(params: UrlParams): PlayerContext {
   switch (params.src) {
     case "watchlater":
@@ -1513,10 +1531,17 @@ function start(): void {
     render((state as Screen | null) ?? screenFromParams(params));
   });
   readInitialParams((params): void => {
-    const screen = screenFromParams(params);
+    const shared: SharedLink = sharedLinkFromParams(params);
+    const screen: Screen =
+      shared.kind === "none"
+        ? screenFromParams(params)
+        : screenForSharedLink(shared);
     render(screen);
-    // Normalize the URL so even the default feed view is shareable.
+    // Normalize the URL so even the default feed view is shareable. For a
+    // share, this also drops its title/text/url from the address bar.
     replaceUrlState(screen, paramsFor(screen));
+    if (shared.kind === "unknown")
+      showToast("No YouTube video or playlist link in what you shared");
   });
 }
 
