@@ -66,7 +66,7 @@ export interface VideoListOptions {
   onPageLoaded?: (result: VideoPage) => void;
   paging?: ListPaging;
   /** Shown in place of the cards when the list holds no video. */
-  emptyMessage?: string;
+  emptyMessage: string | ((result: VideoPage) => string);
   /** A saved copy of the first page to show at once, while the loader runs
    *  (ADR 0011). Its toggles and play act; paging waits for the fresh page. */
   preview?: VideoPage;
@@ -341,7 +341,10 @@ function renderList(
       controls.style.display = "none";
       const empty = document.createElement("p");
       empty.className = "muted";
-      empty.textContent = options.emptyMessage ?? "No videos here yet.";
+      empty.textContent =
+        typeof options.emptyMessage === "string"
+          ? options.emptyMessage
+          : options.emptyMessage(result);
       grid.appendChild(empty);
       return;
     }

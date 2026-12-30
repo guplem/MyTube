@@ -12,6 +12,7 @@ import { watchLaterAfterSeenToggle } from "../shared/watchLaterAfterSeen";
 import { pickDisplayTitle } from "../shared/dearrow";
 import { shouldOfferDismiss } from "../shared/dismissOffer";
 import { filterVideos } from "../shared/videoFilter";
+import { feedEmptyMessage } from "../shared/feedEmptyMessage";
 import { sortByLength } from "../shared/videoSort";
 import { shuffled } from "../shared/shuffle";
 import { sharedLinkFromParams, type SharedLink } from "../shared/sharedLink";
@@ -675,6 +676,11 @@ function showFeed(
           playFromList(queue, index, { source: "feed" }),
         actions: [feedWatchLaterAction, feedSeenAction],
         cornerAction: dismissAction,
+        emptyMessage: (result): string =>
+          feedEmptyMessage(
+            result.failedChannels ?? 0,
+            result.totalChannels ?? 0,
+          ),
         preview: preview ?? undefined,
         onPageLoaded: (result): void => {
           warnAboutFailedChannels(result);
@@ -749,6 +755,7 @@ function showHistory(): void {
     onPlay: (index, queue): void =>
       playFromList(queue, index, { source: "history" }),
     actions: [watchLaterToggleAction, markSeenAction],
+    emptyMessage: "Nothing here yet. Videos you mark as watched show up here.",
   }));
 }
 
@@ -790,6 +797,9 @@ function showWatchLater(redirectIfEmpty: boolean): void {
       onPlay: (index, queue): void =>
         playFromList(queue, index, { source: "watchlater" }),
       actions: [watchLaterRemoveAction, watchLaterSeenAction],
+      emptyMessage:
+        "Your Watch Later list is empty. Tap “+ Watch Later” on a video to " +
+        "save it here.",
     }),
     // A video removed here stays on screen, dimmed, but its time is gone.
     (video): boolean => video.inWatchLater !== false,
@@ -807,6 +817,7 @@ function showPlaylist(playlistId: string, title: string): void {
       onPlay: (index, queue): void =>
         playFromList(queue, index, { source: "playlist", playlistId, title }),
       actions: [watchLaterToggleAction, markSeenAction],
+      emptyMessage: "This playlist has no videos.",
     }),
     (): boolean => true,
   );
@@ -852,11 +863,19 @@ function showSettings(): void {
   app.appendChild(SettingsView(feedFilterChanged));
 }
 
-// The list message for a filter that matches nothing, or undefined with no
-// filter typed, which leaves the list its own message.
-function noMatchMessage(query: string): string | undefined {
+// What a screen tells the shared list renderers below.
+interface ListScreenOptions {
+  onPlay: (index: number, queue: Video[]) => void;
+  actions: VideoAction[];
+  /** Shown when the list itself holds no video. */
+  emptyMessage: string;
+}
+
+// The message of a list with no card: the filter matches nothing, or the list
+// itself is empty.
+function emptyListMessage(query: string, emptyMessage: string): string {
   const typed: string = query.trim();
-  return typed === "" ? undefined : "No video matches “" + typed + "”.";
+  return typed === "" ? emptyMessage : "No video matches “" + typed + "”.";
 }
 
 // Loads a Video[] and renders it with VideoListView, under a filter field.
@@ -864,10 +883,7 @@ function noMatchMessage(query: string): string | undefined {
 // failure message on error.
 function renderVideoScreen(
   load: Promise<Video[]>,
-  optionsFor: () => {
-    onPlay: (index: number, queue: Video[]) => void;
-    actions: VideoAction[];
-  },
+  optionsFor: () => ListScreenOptions,
 ): void {
   const app = appContainer();
   if (!app) return;
@@ -880,10 +896,11 @@ function renderVideoScreen(
       const listHost: HTMLElement = document.createElement("div");
       const renderList = (): void => {
         const query: string = filter.query();
+        const options: ListScreenOptions = optionsFor();
         listHost.replaceChildren(
           VideoListView(filterVideos(videos, query), {
-            ...optionsFor(),
-            emptyMessage: noMatchMessage(query),
+            ...options,
+            emptyMessage: emptyListMessage(query, options.emptyMessage),
           }),
         );
       };
@@ -964,10 +981,7 @@ function sortVideos(videos: Video[], key: SortKey): Video[] {
 function renderPlaylistScreen(
   load: Promise<Video[]>,
   defaultSort: SortKey,
-  optionsFor: () => {
-    onPlay: (index: number, queue: Video[]) => void;
-    actions: VideoAction[];
-  },
+  optionsFor: () => ListScreenOptions,
   inTotal: (video: Video) => boolean,
   preview: { videos: Video[]; retry: () => void } | null = null,
 ): void {
@@ -1038,15 +1052,16 @@ function renderPlaylistScreen(
 
   function renderList(): void {
     const shown: Video[] = onShow(videos);
+    const options: ListScreenOptions = optionsFor();
     playAll.disabled = shown.length === 0;
     shuffle.disabled = shown.length === 0;
     paintListTotal();
     listHost.innerHTML = "";
     listHost.appendChild(
       VideoListView(shown, {
-        ...optionsFor(),
+        ...options,
         inert,
-        emptyMessage: noMatchMessage(filter.query()),
+        emptyMessage: emptyListMessage(filter.query(), options.emptyMessage),
       }),
     );
   }
