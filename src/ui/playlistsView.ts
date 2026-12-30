@@ -3,10 +3,9 @@
 // the router.
 
 import { filterPlaylists, type PlaylistSummary } from "../shared/playlist";
+import { createFilterField, type FilterField } from "./filterField";
 import { compactNumber, countLabel, groupedNumber } from "../shared/countLabel";
 
-const ICON_FILTER: string =
-  '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>';
 const ICON_PLAYLIST: string =
   '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 6h12M4 12h12M4 18h8"/><path d="M18 14v6l4-3z" fill="currentColor"/></svg>';
 const ICON_CHEVRON: string =
@@ -30,16 +29,8 @@ export function PlaylistsView(
   const count: HTMLElement = document.createElement("span");
   count.className = "playlists-count";
 
-  const filter: HTMLLabelElement = document.createElement("label");
-  filter.className = "playlists-filter";
-  filter.innerHTML = ICON_FILTER;
-  const input: HTMLInputElement = document.createElement("input");
-  input.type = "search";
-  input.placeholder = "Filter playlists";
-  input.setAttribute("aria-label", "Filter playlists");
-  input.setAttribute("enterkeyhint", "search");
-  filter.appendChild(input);
-  head.append(heading, count, filter);
+  const filter: FilterField = createFilterField("Filter playlists", paint);
+  head.append(heading, count, filter.element);
 
   const list: HTMLElement = document.createElement("div");
   list.className = "playlist-list";
@@ -48,7 +39,7 @@ export function PlaylistsView(
   empty.hidden = true;
 
   function paint(): void {
-    const shown: PlaylistSummary[] = filterPlaylists(playlists, input.value);
+    const shown: PlaylistSummary[] = filterPlaylists(playlists, filter.query());
     count.textContent =
       shown.length === playlists.length
         ? countLabel(playlists.length, "playlist", "playlists")
@@ -61,9 +52,8 @@ export function PlaylistsView(
       ),
     );
     empty.hidden = shown.length > 0;
-    empty.textContent = "No playlist matches “" + input.value.trim() + "”.";
+    empty.textContent = "No playlist matches “" + filter.query().trim() + "”.";
   }
-  input.addEventListener("input", paint);
   paint();
 
   root.append(head, list, empty);
