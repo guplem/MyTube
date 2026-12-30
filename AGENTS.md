@@ -308,6 +308,11 @@ total}`); the browser never holds the whole 1000+ video list. `VideoListView`
   stored position of a video played from the copy (`getVideoProgress`),
   because the copy's own can be days old. The feed copy has no date in its key, because the
   cutoff date moves every day.
+- **The line "23 videos · 6 h 40 min left" follows every tap.** Playlists and
+  Watch Later show it in the toolbar. `listTotalLabel` in
+  `src/shared/listTotal.ts` leaves out watched videos and the part before a
+  resume position. `optimistic()` calls `paintListTotal` (`src/ui/listTotal.ts`),
+  so a new write that goes through `optimistic()` needs no extra call.
 - **Settings is the one screen that lists every preference**
   (`src/ui/settingsView.ts`, routed as `{ view: "settings" }`, opened from the
   footer link). It owns no preference: it reads and writes the same keys as the

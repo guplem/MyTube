@@ -14,6 +14,7 @@ import { showToast } from "./toast";
 import { dropStaleFeedPage } from "./feedPageCache";
 import { applyFeedNavState } from "./feedNavButton";
 import { persistListSnapshots } from "./listSnapshots";
+import { paintListTotal } from "./listTotal";
 import { carryLinkedPreviewTaps } from "./previewTaps";
 
 // Per-key tap counter: when a control is tapped repeatedly before its requests
@@ -68,6 +69,8 @@ export function optimistic(options: OptimisticOptions): void {
   // after apply AND after revert, and on every screen: the button is not the
   // feed screen's, and a rolled-back change must take its count back with it.
   applyFeedNavState();
+  // A watched or removed video also changes the time left in the list on show.
+  paintListTotal();
   options
     .send()
     .then((): void => {
@@ -79,6 +82,7 @@ export function optimistic(options: OptimisticOptions): void {
       carryLinkedPreviewTaps();
       persistListSnapshots();
       applyFeedNavState();
+      paintListTotal();
       showToast(options.failMessage);
     });
 }
