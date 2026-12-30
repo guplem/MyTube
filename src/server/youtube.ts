@@ -275,8 +275,44 @@ export function getWatchLaterVideoIds(): string[] {
   return ids;
 }
 
-// Keeps the cached id set in sync after an add/remove, avoiding a refetch.
+// Forgets the playlist when the user deleted it on YouTube, so the app does not
+// ask for a dead id forever. Asks for the playlist itself instead of reading
+// the error text: any other failure (quota, network) fails here too, and then
+// the id stays. Returns whether the id was forgotten.
+function forgetDeletedWatchLater(playlistId: string): boolean {
+  try {
+    const response: GoogleAppsScript.YouTube.Schema.PlaylistListResponse =
+      YouTube.Playlists!.list("id", { id: playlistId });
+    if ((response.items ?? []).length > 0) return false;
+  } catch {
+    return false;
+  }
+  PropertiesService.getUserProperties().deleteProperty(WATCH_LATER_ID_KEY);
+  CacheService.getUserCache().remove(WATCH_LATER_IDS_CACHE_KEY);
+  return true;
+}
+
+// Keeps the cached id set in sync after an add/remove, avoiding a refetch. The
+// lock serializes the read-modify-write: the user often saves several videos in
+// a row, and each tap is its own parallel execution. The YouTube write already
+// succeeded, so a lock timeout must not fail the call; it drops the cache
+// instead, and the next read fetches the truth.
 function updateCachedWatchLaterIds(videoId: string, present: boolean): void {
+  const lock = LockService.getUserLock();
+  try {
+    lock.waitLock(10000);
+  } catch {
+    CacheService.getUserCache().remove(WATCH_LATER_IDS_CACHE_KEY);
+    return;
+  }
+  try {
+    writeCachedWatchLaterId(videoId, present);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function writeCachedWatchLaterId(videoId: string, present: boolean): void {
   const cache = CacheService.getUserCache();
   const cached = cache.get(WATCH_LATER_IDS_CACHE_KEY);
   if (!cached) return; // no cache yet; the next read fetches fresh
@@ -297,23 +333,44 @@ function updateCachedWatchLaterIds(videoId: string, present: boolean): void {
   }
 }
 
-/** Videos in the app-managed Watch Later playlist. */
+/** Videos in the app-managed Watch Later playlist. Empty when the user deleted
+ *  the playlist on YouTube; the next save then creates a new one. */
 export function getWatchLaterVideos(): Video[] {
-  return getPlaylistVideos(getWatchLaterPlaylistId());
+  const existing: string = findWatchLaterPlaylistId();
+  if (!existing) return getPlaylistVideos(getWatchLaterPlaylistId());
+  try {
+    return getPlaylistVideos(existing);
+  } catch (error) {
+    if (forgetDeletedWatchLater(existing)) return [];
+    throw error;
+  }
 }
 
-/** Adds a video to the Watch Later playlist. */
+/** Adds a video to the Watch Later playlist, which it creates when there is
+ *  none, or when the user deleted it on YouTube. */
 export function addToWatchLater(videoId: string): void {
+  const existing: string = findWatchLaterPlaylistId();
+  try {
+    insertPlaylistItem(existing || getWatchLaterPlaylistId(), videoId);
+  } catch (error) {
+    // Only for an id from an earlier call: YouTube can take a moment to list a
+    // playlist this call just created, and that one must not be replaced.
+    if (!existing || !forgetDeletedWatchLater(existing)) throw error;
+    insertPlaylistItem(getWatchLaterPlaylistId(), videoId);
+  }
+  updateCachedWatchLaterIds(videoId, true);
+}
+
+function insertPlaylistItem(playlistId: string, videoId: string): void {
   YouTube.PlaylistItems!.insert(
     {
       snippet: {
-        playlistId: getWatchLaterPlaylistId(),
+        playlistId,
         resourceId: { kind: "youtube#video", videoId },
       },
     },
     "snippet",
   );
-  updateCachedWatchLaterIds(videoId, true);
 }
 
 /**
@@ -326,38 +383,43 @@ export function restoreToWatchLater(videoId: string): void {
   const playlistId = findWatchLaterPlaylistId();
   if (!playlistId) return;
   if (getWatchLaterVideoIds().includes(videoId)) return;
-  YouTube.PlaylistItems!.insert(
-    {
-      snippet: {
-        playlistId,
-        resourceId: { kind: "youtube#video", videoId },
-      },
-    },
-    "snippet",
-  );
+  insertPlaylistItem(playlistId, videoId);
   updateCachedWatchLaterIds(videoId, true);
 }
 
-/** Removes the first Watch Later item matching the video id. */
+/**
+ * Removes every Watch Later item of the video: YouTube lets one playlist hold
+ * the same video twice, and one copy left behind would bring it back. The
+ * videoId filter makes YouTube return those items alone, so a long list costs
+ * one call instead of one per 50 videos.
+ */
 export function removeFromWatchLater(videoId: string): void {
-  const playlistId = getWatchLaterPlaylistId();
+  const playlistId = findWatchLaterPlaylistId();
+  if (!playlistId) return;
+  const itemIds: string[] = [];
   let pageToken: string | undefined = undefined;
   do {
     const response: GoogleAppsScript.YouTube.Schema.PlaylistItemListResponse =
       YouTube.PlaylistItems!.list("snippet", {
         playlistId,
+        videoId,
         maxResults: 50,
         pageToken,
       });
     for (const item of response.items ?? []) {
-      if (item.id && item.snippet?.resourceId?.videoId === videoId) {
-        YouTube.PlaylistItems!.remove(item.id);
-        updateCachedWatchLaterIds(videoId, false);
-        return;
-      }
+      if (item.id && item.snippet?.resourceId?.videoId === videoId)
+        itemIds.push(item.id);
     }
     pageToken = response.nextPageToken ?? undefined;
   } while (pageToken);
+  if (itemIds.length === 0) {
+    // Already gone, for example removed in the YouTube app. A cached set that
+    // still lists it is stale, and would show the video as saved again.
+    CacheService.getUserCache().remove(WATCH_LATER_IDS_CACHE_KEY);
+    return;
+  }
+  for (const itemId of itemIds) YouTube.PlaylistItems!.remove(itemId);
+  updateCachedWatchLaterIds(videoId, false);
 }
 
 function bestThumbnailUrl(

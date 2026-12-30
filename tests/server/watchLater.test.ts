@@ -214,7 +214,7 @@ describe("getWatchLaterVideos", () => {
 });
 
 describe("removeFromWatchLater", () => {
-  it("removes the first matching item, paging until it is found", () => {
+  it("removes the matching item, following every page", () => {
     mocks.userProperties.setProperty("watchLaterPlaylistId", "WL");
     const removed: string[] = [];
     let listCalls = 0;
@@ -255,5 +255,176 @@ describe("removeFromWatchLater", () => {
     removeFromWatchLater("z");
 
     expect(removed).toEqual([]);
+  });
+
+  it("asks YouTube for this video only, so a long list costs one call", () => {
+    mocks.userProperties.setProperty("watchLaterPlaylistId", "WL");
+    const asked: unknown[] = [];
+    mocks.youtube.PlaylistItems = {
+      list: (_part: unknown, params: { videoId?: string }) => {
+        asked.push(params.videoId);
+        return playlistItemsPage(["target"]);
+      },
+      insert: () => ({}),
+      remove: () => ({}),
+    };
+
+    removeFromWatchLater("target");
+
+    expect(asked).toEqual(["target"]);
+  });
+
+  it("removes every copy of a video that is saved twice", () => {
+    mocks.userProperties.setProperty("watchLaterPlaylistId", "WL");
+    const removed: string[] = [];
+    mocks.youtube.PlaylistItems = {
+      list: () => ({
+        items: ["one", "two"].map((id) => ({
+          id,
+          snippet: { resourceId: { videoId: "target" } },
+        })),
+      }),
+      insert: () => ({}),
+      remove: (id: string) => {
+        removed.push(id);
+        return {};
+      },
+    };
+
+    removeFromWatchLater("target");
+
+    expect(removed).toEqual(["one", "two"]);
+  });
+
+  it("drops a cached id set that still lists a video already gone from YouTube", () => {
+    mocks.userProperties.setProperty("watchLaterPlaylistId", "WL");
+    mocks.userCache.put("watchLaterVideoIds", JSON.stringify(["gone", "a"]));
+    mocks.youtube.PlaylistItems = {
+      list: (_part: unknown, params: { videoId?: string }) =>
+        playlistItemsPage(params.videoId ? [] : ["a"]),
+      insert: () => ({}),
+      remove: () => ({}),
+    };
+
+    removeFromWatchLater("gone");
+
+    expect(getWatchLaterVideoIds()).toEqual(["a"]);
+  });
+
+  it("creates no playlist when there is none", () => {
+    // No Playlists stub: a creation attempt would throw.
+    expect(() => removeFromWatchLater("a")).not.toThrow();
+  });
+});
+
+// Saving several videos in a row runs several executions at once, and each one
+// rewrites the whole cached id set.
+describe("the cached id set under parallel saves", () => {
+  beforeEach(() => {
+    mocks.userProperties.setProperty("watchLaterPlaylistId", "WL");
+    mocks.userCache.put("watchLaterVideoIds", JSON.stringify(["a"]));
+    mocks.youtube.PlaylistItems = {
+      list: () => playlistItemsPage(["a", "b", "c"]),
+      insert: () => ({}),
+      remove: () => ({}),
+    };
+  });
+
+  it("keeps an id that another execution added while this one waited", () => {
+    mocks.onLockWait = () => {
+      mocks.userCache.put("watchLaterVideoIds", JSON.stringify(["a", "b"]));
+    };
+
+    addToWatchLater("c");
+
+    expect(getWatchLaterVideoIds()).toEqual(["a", "b", "c"]);
+    expect(mocks.lockCalls).toEqual(["acquire", "release"]);
+  });
+
+  it("still reports the save as done when the lock times out", () => {
+    mocks.onLockWait = () => {
+      throw new Error("Lock timeout");
+    };
+
+    expect(() => addToWatchLater("c")).not.toThrow();
+    // The stale set was dropped, so this read asks YouTube.
+    expect(getWatchLaterVideoIds()).toEqual(["a", "b", "c"]);
+  });
+});
+
+// The user can delete the playlist in the YouTube app. The stored id then
+// points at nothing, and every Watch Later call used to fail forever.
+describe("a Watch Later playlist deleted on YouTube", () => {
+  let inserted: string[];
+  let livePlaylists: string[];
+
+  beforeEach(() => {
+    inserted = [];
+    livePlaylists = [];
+    mocks.userProperties.setProperty("watchLaterPlaylistId", "WL-old");
+    mocks.youtube.Playlists = {
+      list: (_part: unknown, params: { id: string }) => ({
+        items: livePlaylists.includes(params.id) ? [{ id: params.id }] : [],
+      }),
+      insert: () => {
+        livePlaylists.push("WL-new");
+        return { id: "WL-new" };
+      },
+    };
+    mocks.youtube.PlaylistItems = {
+      list: (_part: unknown, params: { playlistId: string }) => {
+        if (!livePlaylists.includes(params.playlistId))
+          throw new Error("playlistNotFound");
+        return playlistItemsPage([]);
+      },
+      insert: (resource: { snippet: { playlistId: string } }) => {
+        if (!livePlaylists.includes(resource.snippet.playlistId))
+          throw new Error("playlistNotFound");
+        inserted.push(resource.snippet.playlistId);
+        return {};
+      },
+      remove: () => ({}),
+    };
+  });
+
+  it("opens as an empty list and forgets the dead id", () => {
+    expect(getWatchLaterVideos()).toEqual([]);
+    expect(mocks.userProperties.getProperty("watchLaterPlaylistId")).toBeNull();
+  });
+
+  it("saves the next video into a new playlist", () => {
+    addToWatchLater("a");
+
+    expect(inserted).toEqual(["WL-new"]);
+    expect(mocks.userProperties.getProperty("watchLaterPlaylistId")).toBe(
+      "WL-new",
+    );
+  });
+
+  it("keeps the id and reports the error when the playlist still exists", () => {
+    livePlaylists = ["WL-old"];
+    mocks.youtube.PlaylistItems!.list = () => {
+      throw new Error("backendError");
+    };
+    mocks.youtube.PlaylistItems!.insert = () => {
+      throw new Error("videoNotFound");
+    };
+
+    expect(() => getWatchLaterVideos()).toThrow("backendError");
+    expect(() => addToWatchLater("a")).toThrow("videoNotFound");
+    expect(mocks.userProperties.getProperty("watchLaterPlaylistId")).toBe(
+      "WL-old",
+    );
+  });
+
+  it("keeps the id when YouTube cannot say whether the playlist exists", () => {
+    mocks.youtube.Playlists!.list = () => {
+      throw new Error("quotaExceeded");
+    };
+
+    expect(() => getWatchLaterVideos()).toThrow("playlistNotFound");
+    expect(mocks.userProperties.getProperty("watchLaterPlaylistId")).toBe(
+      "WL-old",
+    );
   });
 });
