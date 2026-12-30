@@ -76,6 +76,7 @@ import {
   trackWatchLaterChange,
 } from "./listSnapshots";
 import { linkPreviewToFresh, markPreviewVideos } from "./previewTaps";
+import { createListTotal, paintListTotal } from "./listTotal";
 import { createListUpdatePill } from "./listUpdatePill";
 import {
   feedSnapshotKey,
@@ -787,6 +788,8 @@ function showWatchLater(redirectIfEmpty: boolean): void {
         playFromList(queue, index, { source: "watchlater" }),
       actions: [watchLaterRemoveAction, watchLaterSeenAction],
     }),
+    // A video removed here stays on screen, dimmed, but its time is gone.
+    (video): boolean => video.inWatchLater !== false,
     preview
       ? { videos: preview.videos, retry: (): void => showWatchLater(false) }
       : null,
@@ -794,11 +797,16 @@ function showWatchLater(redirectIfEmpty: boolean): void {
 }
 
 function showPlaylist(playlistId: string, title: string): void {
-  renderPlaylistScreen(getPlaylistVideos(playlistId), "playlist", () => ({
-    onPlay: (index, queue): void =>
-      playFromList(queue, index, { source: "playlist", playlistId, title }),
-    actions: [watchLaterToggleAction, markSeenAction],
-  }));
+  renderPlaylistScreen(
+    getPlaylistVideos(playlistId),
+    "playlist",
+    () => ({
+      onPlay: (index, queue): void =>
+        playFromList(queue, index, { source: "playlist", playlistId, title }),
+      actions: [watchLaterToggleAction, markSeenAction],
+    }),
+    (): boolean => true,
+  );
 }
 
 function showPlaylists(): void {
@@ -915,7 +923,8 @@ function sortVideos(videos: Video[], key: SortKey): Video[] {
 }
 
 // Like renderVideoScreen, but with a toolbar at the top: a sort-order
-// selector, Play all and Shuffle. Re-sorting re-renders only the list. A tap
+// selector, Play all, Shuffle, and the count and time left of the videos that
+// pass inTotal. Re-sorting re-renders only the list. A tap
 // on a card, and Play all, queue the displayed order; Shuffle queues a random
 // order of the same videos.
 //
@@ -929,6 +938,7 @@ function renderPlaylistScreen(
     onPlay: (index: number, queue: Video[]) => void;
     actions: VideoAction[];
   },
+  inTotal: (video: Video) => boolean,
   preview: { videos: Video[]; retry: () => void } | null = null,
 ): void {
   const host = appContainer();
@@ -984,7 +994,10 @@ function renderPlaylistScreen(
   const playGroup: HTMLElement = document.createElement("div");
   playGroup.className = "list-play-group";
   playGroup.append(playAll, shuffle);
-  toolbar.append(label, playGroup);
+  const total: HTMLElement = createListTotal((): Video[] =>
+    videos.filter(inTotal),
+  );
+  toolbar.append(label, playGroup, total);
   const listHost = document.createElement("div");
 
   function renderList(): void {
@@ -1013,6 +1026,7 @@ function renderPlaylistScreen(
       app.append(toolbar, pill.element, listHost);
       built = true;
     }
+    paintListTotal();
     renderList();
   }
 
