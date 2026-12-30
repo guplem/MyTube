@@ -617,6 +617,14 @@ export function PlayerView(props: PlayerViewProps): PlayerController {
     if (uploadTime.title !== "") showHint(uploadTime.title);
   });
 
+  // The channel name opens the channel on YouTube, in a new tab. Without a
+  // stored channel id the name stays plain text.
+  const channelLink = document.createElement("a");
+  channelLink.className = "player-channel";
+  channelLink.target = "_blank";
+  channelLink.rel = "noopener";
+  channelLink.title = "Open this channel on YouTube";
+
   const prevButton = document.createElement("button");
   prevButton.type = "button";
   prevButton.className = "player-icon-button";
@@ -1010,10 +1018,16 @@ export function PlayerView(props: PlayerViewProps): PlayerController {
         : formatUploadTime(video.publishedAt);
     uploadTime.textContent = uploaded;
     uploadTime.title = video ? formatFullUploadTime(shownTime) : "";
-    meta.replaceChildren(
-      channel !== "" && uploaded !== "" ? channel + " · " : channel,
-    );
-    if (uploaded !== "") meta.appendChild(uploadTime);
+    meta.replaceChildren();
+    if (video && channel !== "" && video.channelId !== "") {
+      channelLink.textContent = channel;
+      channelLink.href =
+        "https://www.youtube.com/channel/" +
+        encodeURIComponent(video.channelId);
+      meta.append(channelLink);
+    } else meta.append(channel);
+    if (channel !== "" && uploaded !== "") meta.append(" · ");
+    if (uploaded !== "") meta.append(uploadTime);
     updateSeenButton();
     updateWatchLaterButton();
   }
