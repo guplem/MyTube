@@ -27,35 +27,88 @@ const WATCH_LATER_TITLE = "MyTube — Watch Later";
 const WATCH_LATER_IDS_CACHE_KEY = "watchLaterVideoIds";
 const WATCH_LATER_IDS_TTL_SECONDS = 600; // 10 min; kept fresh by add/remove below
 
-const CACHE_KEY = "subscriptionChannels";
-const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // refresh the channel list at most daily
+const CHANNELS_KEY = "subscriptionChannels";
+const CHANNELS_TTL_MS = 24 * 60 * 60 * 1000; // refresh the channel list at most daily
+const CHANNELS_CHUNK_SIZE = 3000; // chars; stays under the 9KB-per-value limit even for multi-byte text
 
 interface CachedChannels {
   fetchedAt: number;
   channels: SubscriptionChannel[];
 }
 
-/** Returns the user's subscription channels, cached for a day. Pass true to refetch. */
+/**
+ * Returns the user's subscription channels, cached for a day. Pass true to
+ * refetch. When the refetch fails (the daily API quota is spent), an older
+ * cached list still answers: the uploads come from RSS, which needs no quota.
+ */
 export function getSubscriptionChannels(
   forceRefresh: boolean,
 ): SubscriptionChannel[] {
+  const cached: CachedChannels | null = readCachedChannels();
+  if (
+    !forceRefresh &&
+    cached &&
+    Date.now() - cached.fetchedAt < CHANNELS_TTL_MS
+  )
+    return cached.channels;
+
+  let channels: SubscriptionChannel[];
+  try {
+    channels = fetchAllSubscriptionChannels();
+  } catch (error) {
+    if (!cached || cached.channels.length === 0) throw error;
+    console.warn("Subscriptions not refreshed: " + String(error));
+    return cached.channels;
+  }
+  try {
+    writeCachedChannels({ fetchedAt: Date.now(), channels });
+  } catch (error) {
+    // Only the cache write failed; the list itself is good.
+    console.warn("Subscriptions not cached: " + String(error));
+  }
+  return channels;
+}
+
+// One property value is capped at 9KB, which is about 120 channels, so a longer
+// list continues in numbered properties: CHANNELS_KEY, CHANNELS_KEY + "_1", ...
+// The first one keeps the plain key, so a list stored before the split still
+// reads.
+function channelsChunkKey(index: number): string {
+  return index === 0 ? CHANNELS_KEY : CHANNELS_KEY + "_" + index;
+}
+
+// Reads one chunk at a time until the JSON is whole, so a short list costs one
+// read, and a leftover chunk of a longer, older list is never read. Null on a
+// missing or corrupt value: the caller then refetches and overwrites it.
+function readCachedChannels(): CachedChannels | null {
   const properties = PropertiesService.getUserProperties();
-  if (!forceRefresh) {
-    const cached = properties.getProperty(CACHE_KEY);
-    if (cached) {
-      try {
-        const parsed = JSON.parse(cached) as CachedChannels;
-        if (Date.now() - parsed.fetchedAt < CACHE_TTL_MS)
-          return parsed.channels;
-      } catch {
-        // Corrupt cache entry; fall through and refetch (which overwrites it).
-      }
+  let json = "";
+  for (let index = 0; ; index += 1) {
+    const chunk: string | null = properties.getProperty(
+      channelsChunkKey(index),
+    );
+    if (chunk === null) return null;
+    json += chunk;
+    try {
+      const parsed = JSON.parse(json) as CachedChannels;
+      return Array.isArray(parsed.channels) ? parsed : null;
+    } catch {
+      // Not whole yet; add the next chunk.
     }
   }
-  const channels = fetchAllSubscriptionChannels();
-  const toStore: CachedChannels = { fetchedAt: Date.now(), channels };
-  properties.setProperty(CACHE_KEY, JSON.stringify(toStore));
-  return channels;
+}
+
+function writeCachedChannels(value: CachedChannels): void {
+  const json: string = JSON.stringify(value);
+  const chunks: { [key: string]: string } = {};
+  for (let index = 0; index * CHANNELS_CHUNK_SIZE < json.length; index += 1) {
+    const offset: number = index * CHANNELS_CHUNK_SIZE;
+    chunks[channelsChunkKey(index)] = json.slice(
+      offset,
+      offset + CHANNELS_CHUNK_SIZE,
+    );
+  }
+  PropertiesService.getUserProperties().setProperties(chunks, false);
 }
 
 function fetchAllSubscriptionChannels(): SubscriptionChannel[] {
