@@ -11,6 +11,7 @@ import type { FeedPage, FeedPageOptions } from "../shared/feed";
 import type { SponsorSegment } from "../shared/sponsorBlock";
 import type { DeArrowSubmissionsResult } from "../shared/dearrow";
 import type { Preferences } from "../shared/preferences";
+import { createKeyedQueue, type KeyedQueue } from "../shared/keyedQueue";
 
 interface ScriptRunner {
   withSuccessHandler<T>(callback: (value: T) => void): ScriptRunner;
@@ -44,6 +45,19 @@ function call<T>(invoke: (runner: ScriptRunner) => void): Promise<T> {
     runner = runner.withFailureHandler(reject);
     invoke(runner);
   });
+}
+
+// The writes that one tap can undo go out one at a time per video: marking
+// watched also changes Watch Later, so both share the video's key. A write that
+// never answers holds the next one for at most this long.
+const WRITE_WAIT_MS = 15000;
+const inOrder: KeyedQueue = createKeyedQueue(WRITE_WAIT_MS);
+
+function writeVideo(
+  videoId: string,
+  invoke: (runner: ScriptRunner) => void,
+): Promise<void> {
+  return inOrder("video:" + videoId, () => call<void>(invoke));
 }
 
 export function getFeedPage(options: FeedPageOptions): Promise<FeedPage> {
@@ -82,30 +96,34 @@ export function getDeArrowSubmissions(
 }
 
 export function markVideoSeen(video: Video): Promise<void> {
-  return call<void>((runner) => runner.markVideoSeen(video));
+  return writeVideo(video.videoId, (runner) => runner.markVideoSeen(video));
 }
 
 export function removeVideoSeen(videoId: string): Promise<void> {
-  return call<void>((runner) => runner.removeVideoSeen(videoId));
+  return writeVideo(videoId, (runner) => runner.removeVideoSeen(videoId));
 }
 
 export function undoMarkVideoSeen(videoId: string): Promise<void> {
-  return call<void>((runner) => runner.undoMarkVideoSeen(videoId));
+  return writeVideo(videoId, (runner) => runner.undoMarkVideoSeen(videoId));
 }
 
 export function markVideoDismissed(videoId: string): Promise<void> {
-  return call<void>((runner) => runner.markVideoDismissed(videoId));
+  return writeVideo(videoId, (runner) => runner.markVideoDismissed(videoId));
 }
 
 export function removeVideoDismissed(videoId: string): Promise<void> {
-  return call<void>((runner) => runner.removeVideoDismissed(videoId));
+  return writeVideo(videoId, (runner) => runner.removeVideoDismissed(videoId));
 }
 
 export function saveVideoProgress(
   videoId: string,
   seconds: number,
 ): Promise<void> {
-  return call<void>((runner) => runner.saveVideoProgress(videoId, seconds));
+  // Its own key: a position save must not wait for a toggle, but two saves must
+  // land in order, or an older position wins.
+  return inOrder("progress:" + videoId, () =>
+    call<void>((runner) => runner.saveVideoProgress(videoId, seconds)),
+  );
 }
 
 export function getVideoProgress(videoId: string): Promise<number> {
@@ -116,7 +134,9 @@ export function setPreference(
   key: string,
   value: string | null,
 ): Promise<void> {
-  return call<void>((runner) => runner.setPreference(key, value));
+  return inOrder("preference:" + key, () =>
+    call<void>((runner) => runner.setPreference(key, value)),
+  );
 }
 
 export function importPreferences(prefs: Preferences): Promise<void> {
@@ -140,9 +160,9 @@ export function getWatchLaterVideos(): Promise<Video[]> {
 }
 
 export function addToWatchLater(videoId: string): Promise<void> {
-  return call<void>((runner) => runner.addToWatchLater(videoId));
+  return writeVideo(videoId, (runner) => runner.addToWatchLater(videoId));
 }
 
 export function removeFromWatchLater(videoId: string): Promise<void> {
-  return call<void>((runner) => runner.removeFromWatchLater(videoId));
+  return writeVideo(videoId, (runner) => runner.removeFromWatchLater(videoId));
 }
