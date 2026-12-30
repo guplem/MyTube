@@ -10,6 +10,7 @@ import { DEFAULT_FEED_MAX_AGE, feedCutoffDate } from "../shared/feed";
 import { shouldSuggestWatched } from "../shared/videoProgress";
 import { watchLaterAfterSeenToggle } from "../shared/watchLaterAfterSeen";
 import { pickDisplayTitle } from "../shared/dearrow";
+import { shouldOfferDismiss } from "../shared/dismissOffer";
 import { shuffled } from "../shared/shuffle";
 import { sharedLinkFromParams, type SharedLink } from "../shared/sharedLink";
 import {
@@ -231,7 +232,7 @@ function makeWatchLaterToggle(vanishesWhen: boolean | null): VideoAction {
             ? "Couldn't add to Watch Later"
             : "Couldn't remove from Watch Later",
       );
-      if (!video.inWatchLater && !video.dismissed) {
+      if (!video.inWatchLater) {
         offerDismissAfterWatchLaterRemoval(video, button);
       }
     },
@@ -239,11 +240,13 @@ function makeWatchLaterToggle(vanishesWhen: boolean | null): VideoAction {
 }
 
 // The toast a Watch Later removal shows, from a card or from the player. It
-// offers the dismiss and never applies it.
+// offers the dismiss and never applies it. shouldOfferDismiss says when the
+// offer makes sense; without it the removal shows no toast.
 function offerDismissAfterWatchLaterRemoval(
   video: Video,
   button: HTMLButtonElement,
 ): void {
+  if (!shouldOfferDismiss(video)) return;
   showToast("Removed from Watch Later", {
     label: "Dismiss from feed",
     onAction: (): void => dismissAfterWatchLaterRemoval(video, button),

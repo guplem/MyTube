@@ -187,8 +187,10 @@ total}`); the browser never holds the whole 1000+ video list. `VideoListView`
   through `undoMarkVideoSeen`, which restores the playlist entry (guarded on
   membership, never creates the playlist) and then un-marks the view.
 - **A Watch Later removal offers a dismiss, never applies one.** The toggle
-  shows a toast with a "Dismiss from feed" action (skipped when the video is
-  already dismissed). The toast outlives its card, so a tap after the card is
+  shows a toast with a "Dismiss from feed" action. `shouldOfferDismiss` in
+  `src/shared/dismissOffer.ts` skips it for a video that is watched, dismissed,
+  or from a channel the user does not follow (`Video.subscribed`, set by
+  `enrichList` from the stored subscription list, with no API call). The toast outlives its card, so a tap after the card is
   gone calls `dropFeedPage()`: the router would judge the write by the wrong
   screen (ADR 0008).
 - **Videos resume where you left off, on any device.** The player saves the
