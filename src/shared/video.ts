@@ -20,6 +20,9 @@ export interface Video {
   seen: boolean;
   /** Whether the user dismissed this video from the feed. Set on feed videos only. */
   dismissed?: boolean;
+  /** Whether the user follows this video's channel. Set on every list but the
+   *  feed, whose videos all come from subscriptions. Absent when unknown. */
+  subscribed?: boolean;
   /** Whether this video is in the Watch Later playlist. Set on every list
    *  (feed, playlists, Watch Later, history) so the card's Watch Later toggle
    *  can render its state. */

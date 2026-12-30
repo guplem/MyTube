@@ -219,7 +219,7 @@ export interface PlayerViewProps {
   queueLabel: string;
   startIndex: number;
   onBack: () => void;
-  /** After a Watch Later removal from the player: offers the feed dismiss,
+  /** After a Watch Later removal from the player: can offer the feed dismiss,
    *  like the card toggle does (see src/ui/main.ts). */
   onWatchLaterRemoved: (video: Video, button: HTMLButtonElement) => void;
   /** Request navigation to another video in the queue (the router pushes history). */
@@ -475,8 +475,7 @@ export function PlayerView(props: PlayerViewProps): PlayerController {
         ? "Couldn't add to Watch Later"
         : "Couldn't remove from Watch Later",
     });
-    if (!target && !video.dismissed)
-      onWatchLaterRemoved(video, watchLaterButton);
+    if (!target) onWatchLaterRemoved(video, watchLaterButton);
   });
 
   // Sponsor skip is a Settings preference (src/ui/settingsView.ts), read once

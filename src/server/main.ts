@@ -351,7 +351,7 @@ export function getWatchLaterVideos(): Video[] {
 
 // The flags and lookups every in-memory list gets: seen (except history, where
 // every entry is seen), durations, Watch Later membership (unless already
-// known), resume positions and community titles. Only a video that can open
+// known), resume positions, followed channels and community titles. Only a video that can open
 // from the feed asks for the dismissed flag. Logs the stopwatch line.
 function enrichList(
   videos: Video[],
@@ -366,6 +366,7 @@ function enrichList(
   if (options.flagSeen) flagSeen(videos, userProperties);
   if (options.flagDismissed) flagDismissed(videos, userProperties);
   flagProgress(videos, userProperties);
+  flagSubscribed(videos, userProperties);
   stopwatch.lap("history");
   enrichDurations(videos);
   stopwatch.lap("durations");
@@ -424,6 +425,24 @@ function flagDismissed(
     for (const video of videos) video.dismissed = ids.has(video.videoId);
   } catch {
     // Dismissed list is best-effort.
+  }
+}
+
+/** Flags each video whose channel the user follows, so a Watch Later removal
+ *  offers a feed dismiss only when the feed can list the video. Best-effort. */
+function flagSubscribed(
+  videos: Video[],
+  userProperties?: { [key: string]: string },
+): void {
+  try {
+    const ids: string[] | null =
+      youtube.getCachedSubscriptionIds(userProperties);
+    if (!ids) return;
+    const followed: Set<string> = new Set(ids);
+    for (const video of videos)
+      if (video.channelId) video.subscribed = followed.has(video.channelId);
+  } catch {
+    // The subscription list is best-effort.
   }
 }
 

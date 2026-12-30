@@ -69,6 +69,16 @@ export function getSubscriptionChannels(
   return channels;
 }
 
+/** The channel ids of the stored subscription list, however old, or null when
+ *  none is stored. Never calls the API. Pass the user properties when the caller
+ *  already read them. */
+export function getCachedSubscriptionIds(userProperties?: {
+  [key: string]: string;
+}): string[] | null {
+  const cached: CachedChannels | null = readCachedChannels(userProperties);
+  return cached ? cached.channels.map((channel) => channel.channelId) : null;
+}
+
 // One property value is capped at 9KB, which is about 120 channels, so a longer
 // list continues in numbered properties: CHANNELS_KEY, CHANNELS_KEY + "_1", ...
 // The first one keeps the plain key, so a list stored before the split still
@@ -80,13 +90,16 @@ function channelsChunkKey(index: number): string {
 // Reads one chunk at a time until the JSON is whole, so a short list costs one
 // read, and a leftover chunk of a longer, older list is never read. Null on a
 // missing or corrupt value: the caller then refetches and overwrites it.
-function readCachedChannels(): CachedChannels | null {
+function readCachedChannels(userProperties?: {
+  [key: string]: string;
+}): CachedChannels | null {
   const properties = PropertiesService.getUserProperties();
   let json = "";
   for (let index = 0; ; index += 1) {
-    const chunk: string | null = properties.getProperty(
-      channelsChunkKey(index),
-    );
+    const key: string = channelsChunkKey(index);
+    const chunk: string | null = userProperties
+      ? (userProperties[key] ?? null)
+      : properties.getProperty(key);
     if (chunk === null) return null;
     json += chunk;
     try {
