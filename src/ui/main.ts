@@ -652,9 +652,15 @@ function showFeed(
         // while the user was on another screen, or shown earlier this session
         // (see feedPageCache.ts). Force refresh throws every kept page away
         // and fetches this one from the server.
-        return trackFeedLoad(
+        const load = trackFeedLoad(
           forceRefresh ? forceReloadFeedPage(options) : loadFeedPage(options),
         );
+        // "Try again" after a failed Force refresh must still be a force.
+        if (forceRefresh)
+          load.catch((): void => {
+            pendingForce = true;
+          });
+        return load;
       },
       {
         onPlay: (index, queue): void =>

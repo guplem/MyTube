@@ -278,6 +278,13 @@ function renderList(
       const failure = document.createElement("p");
       failure.className = "muted";
       failure.textContent = `Could not load videos: ${(error as Error).message}`;
+      // The paging buttons stay off, so without this the page is a dead end.
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "refresh-button";
+      retry.textContent = "Try again";
+      retry.addEventListener("click", (): void => void render());
+      failure.append(document.createElement("br"), retry);
       grid.appendChild(failure);
       return;
     }
