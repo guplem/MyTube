@@ -202,9 +202,10 @@ total}`); the browser never holds the whole 1000+ video list. `VideoListView`
   entry (a restart, not a session), and positions past 95% map to
   `PROGRESS_FINISHED` (-1), a kept marker meaning watched-to-the-end — the
   card shows a full bar (even with no duration) but the player still starts
-  finished videos from the top. The player saves on a 20s interval, on pause, on prev/next, and on
-  unmount — never on tab close, which the Apps Script iframe can't observe
-  reliably; saves are fire-and-forget (not `optimistic()` — there is no UI
+  finished videos from the top. The player saves on a 20s interval, on pause, on prev/next, on
+  unmount, and when the page goes out of sight (`visibilitychange`: a locked
+  phone, another app or tab). It has no tab-close handler, because the browser
+  may drop a request sent that late; saves are fire-and-forget (not `optimistic()` — there is no UI
   state to roll back) but still call `dropStaleFeedPage()` like every other
   write, because the kept feed page holds `progressSeconds` too. Lists get the flag
   via `flagProgress` in `src/server/main.ts`; the player resumes from
