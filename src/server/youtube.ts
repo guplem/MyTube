@@ -142,6 +142,24 @@ export function getVideoDescription(videoId: string): string {
   return items[0].snippet?.description ?? "";
 }
 
+/** One video's list facts, or null when YouTube does not return it (deleted or
+ *  private). Costs 1 quota unit. */
+export function getVideo(videoId: string): Video | null {
+  const response: GoogleAppsScript.YouTube.Schema.VideoListResponse =
+    YouTube.Videos!.list("snippet", { id: videoId });
+  const snippet = response.items?.[0]?.snippet;
+  if (!snippet) return null;
+  return {
+    videoId,
+    title: snippet.title ?? "",
+    channelId: snippet.channelId ?? "",
+    channelTitle: snippet.channelTitle ?? "",
+    thumbnailUrl: bestThumbnailUrl(snippet.thumbnails),
+    publishedAt: snippet.publishedAt ?? "",
+    seen: false,
+  };
+}
+
 /** The user's own playlists (not YouTube's special Watch Later/History, which the API hides). */
 export function getPlaylists(): PlaylistSummary[] {
   const playlists: PlaylistSummary[] = [];

@@ -182,6 +182,22 @@ function isShort(video: Video): boolean {
   );
 }
 
+/**
+ * One video with the same flags and lookups as a list video, for a player that
+ * opens with no list: a shared link, or a reload of a player opened from the
+ * feed. Null when YouTube does not return the video.
+ */
+export function getVideo(videoId: string): Video | null {
+  const stopwatch: Stopwatch = startStopwatch("getVideo");
+  const video: Video | null = youtube.getVideo(videoId);
+  stopwatch.lap("video");
+  if (!video) return null;
+  return enrichList([video], stopwatch, {
+    flagSeen: true,
+    flagDismissed: true,
+  })[0];
+}
+
 /** Description text of a single video, for the player screen. */
 export function getVideoDescription(videoId: string): string {
   return youtube.getVideoDescription(videoId);
@@ -335,14 +351,20 @@ export function getWatchLaterVideos(): Video[] {
 
 // The flags and lookups every in-memory list gets: seen (except history, where
 // every entry is seen), durations, Watch Later membership (unless already
-// known), resume positions and community titles. Logs the stopwatch line.
+// known), resume positions and community titles. Only a video that can open
+// from the feed asks for the dismissed flag. Logs the stopwatch line.
 function enrichList(
   videos: Video[],
   stopwatch: Stopwatch,
-  options: { flagSeen: boolean; inWatchLater?: boolean },
+  options: {
+    flagSeen: boolean;
+    flagDismissed?: boolean;
+    inWatchLater?: boolean;
+  },
 ): Video[] {
   const userProperties = readUserProperties();
   if (options.flagSeen) flagSeen(videos, userProperties);
+  if (options.flagDismissed) flagDismissed(videos, userProperties);
   flagProgress(videos, userProperties);
   stopwatch.lap("history");
   enrichDurations(videos);

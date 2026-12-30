@@ -106,6 +106,7 @@ before deciding to log in. Marked optional below.
 | Watch history                            | Stored by us (see section 6); "Mark as seen" button                                          | 0                       |
 | Player                                   | YouTube IFrame Player API in the page                                                        | 0                       |
 | Video description                        | `videos.list` (part=snippet)                                                                 | 1 unit                  |
+| One video opened from a link             | `videos.list` (part=snippet)                                                                 | 1 unit                  |
 | Comments                                 | `commentThreads.list`                                                                        | 1 unit                  |
 | Playlist position                        | We track the index in our own list                                                           | 0                       |
 | Resume playback position                 | Stored by us (see section 6); saved by the player, synced across devices                     | 0                       |

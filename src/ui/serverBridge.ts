@@ -17,6 +17,7 @@ interface ScriptRunner {
   withSuccessHandler<T>(callback: (value: T) => void): ScriptRunner;
   withFailureHandler(callback: (error: Error) => void): ScriptRunner;
   getFeedPage(options: FeedPageOptions): void;
+  getVideo(videoId: string): void;
   getVideoDescription(videoId: string): void;
   getComments(videoId: string, order: CommentOrder, pageToken: string): void;
   getSponsorSegments(videoId: string, durationSeconds?: number): void;
@@ -62,6 +63,11 @@ function writeVideo(
 
 export function getFeedPage(options: FeedPageOptions): Promise<FeedPage> {
   return call<FeedPage>((runner) => runner.getFeedPage(options));
+}
+
+/** Null when YouTube does not return the video (deleted or private). */
+export function getVideo(videoId: string): Promise<Video | null> {
+  return call<Video | null>((runner) => runner.getVideo(videoId));
 }
 
 export function getVideoDescription(videoId: string): Promise<string> {
