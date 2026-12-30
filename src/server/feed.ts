@@ -136,8 +136,8 @@ interface FetchStats {
 
 // Fetches the given channels' RSS in parallel, pushing parsed videos into
 // `videos` and caching each success (both the freshness copy and the long-lived
-// last-good copy). Returns the channels that failed (non-200 or unparseable) so
-// the caller can retry just those.
+// last-good copy). Returns the channels that failed (non-200, unparseable, or a
+// batch that threw) so the caller can retry just those.
 function fetchChannels(
   channels: SubscriptionChannel[],
   cache: GoogleAppsScript.Cache.Cache,
@@ -149,7 +149,16 @@ function fetchChannels(
     url: RSS_FEED_BASE + channel.channelId,
     muteHttpExceptions: true,
   }));
-  const responses = UrlFetchApp.fetchAll(requests);
+  let responses: GoogleAppsScript.URL_Fetch.HTTPResponse[];
+  try {
+    responses = UrlFetchApp.fetchAll(requests);
+  } catch (error) {
+    // muteHttpExceptions covers HTTP codes only. One unreachable address or a
+    // spent UrlFetch quota throws for the WHOLE batch, and must not take down
+    // the channels that already have a cached copy.
+    console.warn("RSS fetch failed: " + String(error));
+    return channels;
+  }
 
   const fresh: { [key: string]: string } = {};
   const lastGood: { [key: string]: string } = {};

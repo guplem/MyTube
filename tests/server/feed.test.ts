@@ -4,7 +4,7 @@
 // dropping the channel. Exercises the real getUploadsFeed against fake Apps
 // Script globals (RSS over a fake UrlFetchApp, parsed by a real XML parser).
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   installAppsScriptMocks,
   uninstallAppsScriptMocks,
@@ -276,5 +276,36 @@ describe("getUploadsFeed", () => {
     seedChannels([]);
     const feed = getUploadsFeed(false);
     expect(feed).toEqual({ videos: [], failedChannels: 0, totalChannels: 0 });
+  });
+
+  // muteHttpExceptions does not cover an unreachable address or a spent quota:
+  // fetchAll then throws for the whole batch.
+  it("serves the last-good copies when the whole fetch throws", () => {
+    seedChannels([{ channelId: "C1", title: "One" }]);
+    respondPerChannel({
+      C1: httpResponse(
+        200,
+        channelRss([
+          {
+            videoId: "v1",
+            title: "Kept",
+            channelId: "C1",
+            channelTitle: "One",
+            publishedAt: "2026-06-20T10:00:00+00:00",
+          },
+        ]),
+      ),
+    });
+    getUploadsFeed(false);
+    mocks.fetchAll = () => {
+      throw new Error("Address unavailable");
+    };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const feed = getUploadsFeed(true);
+
+    expect(feed.videos.map((video) => video.videoId)).toEqual(["v1"]);
+    expect(feed.failedChannels).toBe(1);
+    warn.mockRestore();
   });
 });

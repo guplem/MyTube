@@ -20,3 +20,9 @@ This requires the `youtube` write scope.
   sensitive scope. One scope (`youtube`) still covers both read and write.
 - Watch history stays app-managed (a per-user Sheet), separate from this, to keep
   it out of YouTube's recommendations (PLAN.md sections 2 and 6).
+- The user can delete the playlist in the YouTube app. When a Watch Later read or
+  save fails, `src/server/youtube.ts` asks YouTube whether the playlist still
+  exists (`forgetDeletedWatchLater`). If it is gone, the app forgets the stored
+  id: the list opens empty, and the next save creates a new playlist. Any other
+  failure keeps the id.
+- One playlist can hold the same video twice, so a removal deletes every copy.

@@ -13,6 +13,7 @@ import { pickDisplayTitle } from "../shared/dearrow";
 import { shuffled } from "../shared/shuffle";
 import { sharedLinkFromParams, type SharedLink } from "../shared/sharedLink";
 import {
+  getVideo,
   getHistory,
   getPlaylists,
   getPlaylistVideos,
@@ -651,9 +652,15 @@ function showFeed(
         // while the user was on another screen, or shown earlier this session
         // (see feedPageCache.ts). Force refresh throws every kept page away
         // and fetches this one from the server.
-        return trackFeedLoad(
+        const load = trackFeedLoad(
           forceRefresh ? forceReloadFeedPage(options) : loadFeedPage(options),
         );
+        // "Try again" after a failed Force refresh must still be a force.
+        if (forceRefresh)
+          load.catch((): void => {
+            pendingForce = true;
+          });
+        return load;
       },
       {
         onPlay: (index, queue): void =>
@@ -738,7 +745,10 @@ function showHistory(): void {
 }
 
 // Watch Later defaults to oldest upload first (the natural "watch the backlog"
-// order); other playlists default to their YouTube order.
+// order); other playlists default to their YouTube order. A player reloaded from
+// its URL rebuilds its queue in the same order.
+const WATCH_LATER_SORT: SortKey = "oldest";
+
 // The app lands on Watch Later, so an empty list on the first screen means
 // nothing to watch there: open the feed instead. Only the landing redirects. A
 // tap on the Watch Later tab still shows the empty list, or the tab would seem
@@ -767,7 +777,7 @@ function showWatchLater(redirectIfEmpty: boolean): void {
   );
   renderPlaylistScreen(
     load,
-    "oldest",
+    WATCH_LATER_SORT,
     () => ({
       onPlay: (index, queue): void =>
         playFromList(queue, index, { source: "watchlater" }),
@@ -1087,13 +1097,18 @@ function renderPlayer(screen: PlayerScreen): void {
   const app = appContainer();
   if (app) app.replaceChildren(skeletonPlayerView());
   rebuildQueue(screen.context, screen.videoId)
+    // The list failed: play the video alone.
+    .catch((): Promise<Video[]> =>
+      loadSingleVideo(screen.videoId).then((video): Video[] => [video]),
+    )
     .then((queue): void => {
       if (movedOn()) return;
       showPlayer(screen, queue);
     })
-    .catch((): void => {
-      if (movedOn()) return;
-      showPlayer(screen, [minimalVideo(screen.videoId)]);
+    // A throw while the player mounts: nothing more to fall back to.
+    .catch((error: Error): void => {
+      if (movedOn() || !app) return;
+      app.textContent = `Could not open the player: ${error.message}`;
     });
 }
 
@@ -1168,22 +1183,50 @@ function clearActivePlayer(): void {
   }
 }
 
-function rebuildQueue(
+// Loads the queue of a player that opens from its URL. The list can lack the
+// video: marking it watched removes it from Watch Later while its player is
+// still open. The player looks the video up by id, so it would then play the
+// first video of the list. Put the video first instead; "Next" still moves
+// into the list.
+async function rebuildQueue(
   context: PlayerContext,
   videoId: string,
 ): Promise<Video[]> {
+  // The feed pages on the server, so there is no full list to rebuild from;
+  // play the single shared video without a prev/next queue.
+  if (context.source === "feed") return [await loadSingleVideo(videoId)];
+  const videos: Video[] = await loadQueueList(context);
+  if (videos.some((video: Video): boolean => video.videoId === videoId))
+    return videos;
+  return [await loadSingleVideo(videoId), ...videos];
+}
+
+function loadQueueList(
+  context: Exclude<PlayerContext, { source: "feed" }>,
+): Promise<Video[]> {
   switch (context.source) {
     case "watchlater":
-      return getWatchLaterVideos();
+      // The order that the Watch Later screen opens in.
+      return getWatchLaterVideos().then((videos): Video[] =>
+        sortVideos(videos, WATCH_LATER_SORT),
+      );
     case "history":
       return getHistory();
-    case "playlist":
-      return getPlaylistVideos(context.playlistId);
     default:
-      // The feed pages on the server, so there is no full list to rebuild from;
-      // play the single shared video without a prev/next queue.
-      return Promise.resolve([minimalVideo(videoId)]);
+      return getPlaylistVideos(context.playlistId);
   }
+}
+
+// One video with its title and the user's state for it. When the lookup fails
+// or YouTube does not return the video, the id alone still plays. It is marked
+// like a preview video, so the player asks the server where to resume.
+function loadSingleVideo(videoId: string): Promise<Video> {
+  const bare = (): Video => {
+    const video: Video = minimalVideo(videoId);
+    markPreviewVideos([video]);
+    return video;
+  };
+  return getVideo(videoId).then((video): Video => video ?? bare(), bare);
 }
 
 function minimalVideo(videoId: string): Video {
@@ -1528,7 +1571,13 @@ function start(): void {
   setupSearch();
   setupSettingsLink();
   onUrlStateChange((state, params): void => {
-    render((state as Screen | null) ?? screenFromParams(params));
+    const screen: Screen = (state as Screen | null) ?? screenFromParams(params);
+    // The browser saved a copy of the queue when it left for this player, so
+    // its resume positions are old, like those of a saved list copy. Marked the
+    // same way, the player asks the server where to resume (ADR 0011).
+    if (screen.view === "player" && screen.queue)
+      markPreviewVideos(screen.queue);
+    render(screen);
   });
   readInitialParams((params): void => {
     const shared: SharedLink = sharedLinkFromParams(params);

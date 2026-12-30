@@ -209,6 +209,8 @@ total}`); the browser never holds the whole 1000+ video list. `VideoListView`
   `video.progressSeconds`, and cards show it as a red bar on the thumbnail
   (`progressFraction` picks the width; no bar when the position or the
   best-effort duration is missing).
+  **The player saves no position before the current video plays**
+  (`currentVideoPlayed`): until then it reports 0, and 0 clears the entry.
 - **Dismissed = a feed-only hidden list** (`src/server/dismissed.ts`, video ids
   in user properties, mirrors `history.ts`). `flagDismissed` sets it; the
   feed-only "Hide dismissed" toggle filters on it. The dismiss control is the
@@ -330,6 +332,11 @@ total}`); the browser never holds the whole 1000+ video list. `VideoListView`
   `optimisticToggle` in `src/ui/main.ts` is the card-level wrapper built on it.
   This is **not** for reads (loading comments, a feed page, refreshing) — there is
   no result to assume, so those keep their own loading/skeleton state.
+- **Writes on one video go out in tap order.** `google.script.run` gives no order
+  guarantee, so an undo could reach the server before the write that it undoes.
+  `src/ui/serverBridge.ts` sends every video write, position save and preference
+  write through `createKeyedQueue` (`src/shared/keyedQueue.ts`), one at a time
+  per key. Send a new write that a second tap can undo through it too.
 - **All navigation goes through `go()`/`render()` in `src/ui/main.ts`.** A
   `Screen` describes the view; `go()` renders it and pushes it to the URL,
   `render()` only draws (used by back/forward and first load). State lives in the
@@ -340,6 +347,10 @@ total}`); the browser never holds the whole 1000+ video list. `VideoListView`
   before its load and return early when it fires.** Otherwise it paints over the
   screen the user moved to, and its cards then act under that screen's feed
   mutation policy (ADR 0008).
+- **A player that opens from its URL loads its own video when the list lacks it.**
+  `rebuildQueue` in `src/ui/main.ts` puts that video first (`getVideo` in
+  `src/server/main.ts`). A video marked watched leaves Watch Later while its
+  player is open, and a reload would otherwise play the first video of the list.
 - **Anything that starts a timer or builds a player after an `await` must check
   that its owner is still alive.** `PlayerView` keeps a per-instance `destroyed`
   flag, sets it in `destroy()`, and returns on it after every `await` (see
@@ -479,6 +490,18 @@ records.
   also why YouTube's own fullscreen button can never rotate — it is hidden via
   the `fs: 0` playerVar wherever element fullscreen exists (kept on iPhone,
   which has no element fullscreen).
+- **The YouTube player has no methods before `onReady`.** `loadVideoById` then
+  throws "is not a function", so `playAt` keeps an early request in
+  `pendingLoad` and `handleReady` runs it.
+- **Never replace a button's content on a timer.** The browser drops the click
+  when the pressed element leaves the page mid-press. `updateSeenButton` runs
+  every second, so it changes only classes and attributes.
+- **`UrlFetchApp.fetchAll` can throw for the whole batch**, even with
+  `muteHttpExceptions`: an unreachable address or a spent quota does it. Catch it
+  and use the cached copy.
+- **One user property holds at most 9KB.** Split a value that grows with the
+  account into numbered properties, like `history.ts`, `dismissed.ts`,
+  `progress.ts` and the subscription list in `youtube.ts`.
 - **Watch Later and History are not readable via the YouTube API.** Never call
   the API for them. Watch Later is our own playlist; history is per-user script
   properties (PLAN.md sections 2 and 6, ADR 0005).
