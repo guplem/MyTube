@@ -308,6 +308,10 @@ total}`); the browser never holds the whole 1000+ video list. `VideoListView`
   stored position of a video played from the copy (`getVideoProgress`),
   because the copy's own can be days old. The feed copy has no date in its key, because the
   cutoff date moves every day.
+- **Player shortcuts live in `src/shared/playerShortcuts.ts`**, one `keydown`
+  listener in `src/ui/playerView.ts`. Space on a focused button must press that
+  button. The app gets no key while YouTube's frame has the focus. Never pull the
+  focus back: that breaks YouTube's own shortcuts.
 - **Build every filter field with `createFilterField`**
   (`src/ui/filterField.ts`), and match with `filterByText`
   (`src/shared/textFilter.ts`). It works only on a list that the browser holds in
