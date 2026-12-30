@@ -241,7 +241,7 @@ let youTubeApiPromise: Promise<YouTubeNamespace> | null = null;
 
 function loadYouTubeApi(): Promise<YouTubeNamespace> {
   if (youTubeApiPromise) return youTubeApiPromise;
-  youTubeApiPromise = new Promise<YouTubeNamespace>((resolve) => {
+  youTubeApiPromise = new Promise<YouTubeNamespace>((resolve, reject) => {
     const win = window as unknown as {
       YT?: YouTubeNamespace;
       onYouTubeIframeAPIReady?: () => void;
@@ -254,6 +254,12 @@ function loadYouTubeApi(): Promise<YouTubeNamespace> {
       resolve(win.YT as YouTubeNamespace);
     const script = document.createElement("script");
     script.src = "https://www.youtube.com/iframe_api";
+    // Forget the failed load, so the next video asks again.
+    script.onerror = (): void => {
+      script.remove();
+      youTubeApiPromise = null;
+      reject(new Error("The YouTube player did not load"));
+    };
     document.head.appendChild(script);
   });
   return youTubeApiPromise;
@@ -321,6 +327,13 @@ export function PlayerView(props: PlayerViewProps): PlayerController {
   // Bumped by every playAt. A load that waited on the server for a fresh
   // resume position must not start its video after a newer playAt.
   let latestPlayRequest = 0;
+  // The YouTube player gets its methods only when onReady fires, so a video
+  // asked for before that waits here (a quick tap on Next).
+  let playerReady = false;
+  let pendingLoad: { videoId: string; startSeconds: number } | null = null;
+  // Whether the current video has started. Until then the player reports 0, or
+  // still the previous video's time, and neither is this video's position.
+  let currentVideoPlayed = false;
 
   // Keeps the screen on while the video plays; handleStateChange drives it.
   const screenWakeLock = createScreenWakeLockHolder();
@@ -334,6 +347,9 @@ export function PlayerView(props: PlayerViewProps): PlayerController {
   let commentsToken = "";
   let commentsVideoId = "";
   let commentsLoading = false;
+  // Bumped by every comments load and by every video change, so a late answer
+  // for another video or another sort order paints nothing.
+  let latestCommentsRequest = 0;
   let activeTab: PlayerTab = "description";
   let commentsLoaded = false;
 
@@ -357,6 +373,11 @@ export function PlayerView(props: PlayerViewProps): PlayerController {
   const seenButton = document.createElement("button");
   seenButton.type = "button";
   seenButton.className = "player-seen";
+  // "Watched" in both states: the pressed look and aria-pressed carry the
+  // state, because the player's action bar has no room for "Mark watched".
+  // Written once, never in updateSeenButton: that runs every second, and a
+  // browser drops the click when the pressed element is replaced mid-press.
+  seenButton.innerHTML = ICON_WATCHED + "<span>Watched</span>";
   // Toggles seen, like the card buttons: flip immediately and roll back +
   // toast if the request fails. See src/ui/optimistic.ts.
   seenButton.addEventListener("click", (): void => {
@@ -966,7 +987,7 @@ export function PlayerView(props: PlayerViewProps): PlayerController {
     if (!video || video.seen) return false;
     if (shouldSuggestWatched(video.progressSeconds, video.durationSeconds))
       return true;
-    if (!player) return false;
+    if (!player || !currentVideoPlayed) return false;
     try {
       return shouldSuggestWatched(
         player.getCurrentTime(),
@@ -985,9 +1006,6 @@ export function PlayerView(props: PlayerViewProps): PlayerController {
     const video = queue[currentIndex];
     const seen = Boolean(video && video.seen);
     const nudge = watchedNudge();
-    // "Watched" in both states: the pressed look and aria-pressed carry the
-    // state, because the player's action bar has no room for "Mark watched".
-    seenButton.innerHTML = ICON_WATCHED + "<span>Watched</span>";
     seenButton.classList.toggle("player-toggle--on", seen);
     seenButton.classList.toggle("toggle-nudge", nudge);
     seenButton.disabled = !video;
@@ -1032,6 +1050,7 @@ export function PlayerView(props: PlayerViewProps): PlayerController {
     renderChapters([], false); // clear the previous video's chapters while loading
     try {
       const text = await getVideoDescription(videoId);
+      if (destroyed) return; // renderChapters would start a timer nobody clears
       if (queue[currentIndex]?.videoId !== videoId) return; // video changed mid-load
       if (text) {
         appendTextWithTimestamps(description, text);
@@ -1041,7 +1060,7 @@ export function PlayerView(props: PlayerViewProps): PlayerController {
         renderChapters([]);
       }
     } catch {
-      if (queue[currentIndex]?.videoId !== videoId) return;
+      if (destroyed || queue[currentIndex]?.videoId !== videoId) return;
       description.textContent = "(could not load description)";
       renderChapters([]);
     }
@@ -1257,6 +1276,8 @@ export function PlayerView(props: PlayerViewProps): PlayerController {
     commentsVideoId = videoId;
     commentsLoaded = false;
     commentsToken = "";
+    latestCommentsRequest += 1;
+    commentsLoading = false;
     comments.innerHTML = "";
     showMoreButton.hidden = true;
     if (activeTab === "comments") loadComments(videoId);
@@ -1279,8 +1300,13 @@ export function PlayerView(props: PlayerViewProps): PlayerController {
     videoId: string,
     first: boolean,
   ): Promise<void> {
-    if (commentsLoading) return;
+    // Only "show more" waits its turn. A first page (another video, another
+    // sort order) replaces whatever is still loading.
+    if (!first && commentsLoading) return;
     commentsLoading = true;
+    const request: number = (latestCommentsRequest += 1);
+    const isStale = (): boolean =>
+      destroyed || request !== latestCommentsRequest;
     showMoreButton.disabled = true;
     // First page: loadComments already filled the panel with placeholders.
     // Paging in more: keep the loaded comments and append placeholders below.
@@ -1288,7 +1314,7 @@ export function PlayerView(props: PlayerViewProps): PlayerController {
     comments.append(...placeholders);
     try {
       const page = await getComments(videoId, commentsOrder, commentsToken);
-      if (commentsVideoId !== videoId) return; // a different video loaded meanwhile
+      if (isStale()) return;
       if (first) comments.innerHTML = "";
       if (first && page.comments.length === 0) {
         comments.textContent = "No comments.";
@@ -1299,14 +1325,27 @@ export function PlayerView(props: PlayerViewProps): PlayerController {
       commentsToken = page.nextPageToken;
       showMoreButton.hidden = commentsToken === "";
     } catch (error) {
-      if (commentsVideoId !== videoId) return;
+      if (isStale()) return;
+      if (!first) {
+        // Keep the comments already on show; the button stays for a new try.
+        showToast("Couldn't load more comments", {
+          label: "Try again",
+          onAction: (): void => {
+            if (!isStale()) void fetchCommentsPage(videoId, false);
+          },
+        });
+        return;
+      }
       comments.textContent =
         "Could not load comments: " + (error as Error).message;
       showMoreButton.hidden = true;
+      commentsLoaded = false; // the next open of the tab asks again
     } finally {
       for (const placeholder of placeholders) placeholder.remove();
-      commentsLoading = false;
-      showMoreButton.disabled = false;
+      if (!isStale()) {
+        commentsLoading = false;
+        showMoreButton.disabled = false;
+      }
     }
   }
 
@@ -1435,9 +1474,12 @@ export function PlayerView(props: PlayerViewProps): PlayerController {
   // no UI state to flip, so a failed save is dropped silently (the position
   // simply stays where the last successful save left it) rather than routed
   // through optimistic() — there is nothing to apply or roll back.
+  //
+  // Saves nothing before the video starts: the player reports 0 then, and 0
+  // clears the stored position of a video that the viewer only opened.
   function saveProgress(): void {
     const video = queue[currentIndex];
-    if (!video || !player) return;
+    if (!video || !player || !currentVideoPlayed) return;
     let seconds: number;
     try {
       seconds = progressToStore(player.getCurrentTime(), player.getDuration());
@@ -1541,9 +1583,13 @@ export function PlayerView(props: PlayerViewProps): PlayerController {
     lastSkippedSponsorStart = decision.lastSkippedStartSeconds;
     const skipped = Math.round(segment.endSeconds - segment.startSeconds);
     const label = sponsorCategoryLabel(segment.category);
+    // The toast can outlive its video (Next, Autoplay). Its segment then says
+    // nothing about the video on show.
+    const skippedIn: number = latestPlayRequest;
     showToast("Skipped " + label + " (" + String(skipped) + "s)", {
       label: "Undo",
       onAction: (): void => {
+        if (skippedIn !== latestPlayRequest) return;
         ignoredSponsorStarts.push(segment.startSeconds);
         seekSilently(segment.startSeconds);
       },
@@ -1634,7 +1680,11 @@ export function PlayerView(props: PlayerViewProps): PlayerController {
   function handleStateChange(event: YouTubePlayerEvent): void {
     // Buffering and cueing leave the lock as it was: a stall mid-video must not
     // let the screen dim.
-    if (event.data === PLAYER_STATE_PLAYING) screenWakeLock.setWanted(true);
+    if (event.data === PLAYER_STATE_PLAYING) {
+      currentVideoPlayed = true;
+      screenWakeLock.setWanted(true);
+      endCard.hidden = true; // replayed from YouTube's own controls
+    }
     if (
       event.data === PLAYER_STATE_PAUSED ||
       event.data === PLAYER_STATE_ENDED
@@ -1663,11 +1713,22 @@ export function PlayerView(props: PlayerViewProps): PlayerController {
     }
   }
 
+  // Switches to the video asked for while the player was starting, then applies
+  // the remembered speed.
+  function handleReady(): void {
+    playerReady = true;
+    if (player && pendingLoad)
+      player.loadVideoById(pendingLoad.videoId, pendingLoad.startSeconds);
+    pendingLoad = null;
+    applyPlaybackRate();
+  }
+
   // Pure playback: load and show the video at index. Does not touch history.
   async function playAt(index: number): Promise<void> {
     if (index < 0 || index >= queue.length) return;
     saveProgress(); // capture the outgoing video's position before switching
     currentIndex = index;
+    currentVideoPlayed = false;
     const playRequest: number = (latestPlayRequest += 1);
     const video = queue[currentIndex];
     // A video from a saved list copy carries a position that can be days
@@ -1700,7 +1761,14 @@ export function PlayerView(props: PlayerViewProps): PlayerController {
     void loadSponsorSegments(video.videoId);
     prepareInfo(video.videoId);
 
-    const api = await loadYouTubeApi();
+    let api: YouTubeNamespace;
+    try {
+      api = await loadYouTubeApi();
+    } catch {
+      if (!destroyed && playRequest === latestPlayRequest)
+        showToast("Couldn't load the YouTube player");
+      return;
+    }
     // With no player yet, nothing plays, so the first video can wait for the
     // server's position and start in the right place. A later video does
     // not wait: the outgoing one still plays, and its progress save would
@@ -1733,16 +1801,17 @@ export function PlayerView(props: PlayerViewProps): PlayerController {
           fs: supportsElementFullscreen ? 0 : 1,
         },
         events: {
-          // Apply the remembered speed once the fresh player is ready.
-          onReady: applyPlaybackRate,
+          onReady: handleReady,
           onStateChange: handleStateChange,
           onPlaybackRateChange: handlePlaybackRateChange,
           onApiChange: (): void => applyCaptionSize(false),
         },
       });
-    } else {
+    } else if (playerReady) {
       player.loadVideoById(video.videoId, resumeAt);
       applyPlaybackRate();
+    } else {
+      pendingLoad = { videoId: video.videoId, startSeconds: resumeAt };
     }
     startProgressSaving();
     startNudgeTracking();
