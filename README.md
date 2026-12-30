@@ -57,6 +57,9 @@ quota. See [One-time Google setup](#one-time-google-setup) below.
   tab shows the video's facts, its YouTube and DeArrow titles with the reason
   for the pick, the title before and after the case fix, and its sponsor
   segments.
+- **Keyboard shortcuts** — in the player on a computer: Space plays or pauses,
+  the left and right arrows jump 5 seconds, N plays the next video, and P the
+  previous one. After a click on the video itself, YouTube's own shortcuts apply.
 - **Sponsor skip** — jumps past the sponsor and self-promotion parts of a video
   using the community SponsorBlock database, with a one-tap Undo. On by
   default; switch it in Settings.

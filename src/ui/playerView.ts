@@ -82,6 +82,11 @@ import { formatDate, formatDuration } from "./videoListView";
 import { formatFullUploadTime, formatUploadTime } from "../shared/uploadTime";
 import { upcomingLabel } from "../shared/upcoming";
 import { compactNumber } from "../shared/countLabel";
+import {
+  jumpTarget,
+  playerShortcut,
+  type KeyPress,
+} from "../shared/playerShortcuts";
 import { queuePosition } from "../shared/queuePosition";
 import { scrollBehavior } from "./motion";
 import { trackWatchLaterChange } from "./listSnapshots";
@@ -121,6 +126,7 @@ interface YouTubePlayer {
   /** Suggests a playback speed (1 = normal); clamped to the video's allowed rates. */
   setPlaybackRate(suggestedRate: number): void;
   playVideo(): void;
+  pauseVideo(): void;
   /** One of the PLAYER_STATE_* values. */
   getPlayerState(): number;
   /** Sets an option of a loaded module. Not documented by the IFrame API;
@@ -135,6 +141,13 @@ interface YouTubeNamespace {
   ) => YouTubePlayer;
 }
 type PlayerTab = "description" | "chapters" | "comments" | "info";
+
+// What has the keyboard focus, for the shortcuts.
+function focusKind(target: EventTarget | null): KeyPress["focus"] {
+  if (!(target instanceof Element)) return "page";
+  if (target.closest("input, select, textarea")) return "field";
+  return target.closest("button, a") ? "button" : "page";
+}
 
 // The width from which the details below the video split into two columns.
 const WIDE_DETAILS_QUERY: string = "(min-width: 1100px)";
@@ -836,6 +849,29 @@ export function PlayerView(props: PlayerViewProps): PlayerController {
       return false; // player not ready yet
     }
   }
+
+  const onKeyDown = (event: KeyboardEvent): void => {
+    const action = playerShortcut({
+      key: event.key,
+      repeat: event.repeat,
+      modifier: event.ctrlKey || event.altKey || event.metaKey,
+      focus: focusKind(event.target),
+    });
+    if (action === null) return;
+    event.preventDefault(); // Space and the arrows also scroll the page
+    if (action === "next") requestNavigate(currentIndex + 1);
+    else if (action === "previous") requestNavigate(currentIndex - 1);
+    else if (player && playerReady) {
+      if (action !== "playPause")
+        seekSilently(
+          jumpTarget(action, player.getCurrentTime(), player.getDuration()),
+        );
+      else if (player.getPlayerState() === PLAYER_STATE_PLAYING)
+        player.pauseVideo();
+      else player.playVideo();
+    }
+  };
+  document.addEventListener("keydown", onKeyDown);
 
   // Seeks the current video to a timestamp (clicked in a comment or description)
   // and scrolls back up so the player is visible.
@@ -1878,6 +1914,7 @@ export function PlayerView(props: PlayerViewProps): PlayerController {
       destroyed = true;
       document.removeEventListener("fullscreenchange", onFullscreenChange);
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      document.removeEventListener("keydown", onKeyDown);
       captionResizeObserver.disconnect();
       wideQuery.removeEventListener("change", onWideChange);
       screenWakeLock.release();
