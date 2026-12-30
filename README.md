@@ -41,7 +41,7 @@ quota. See [One-time Google setup](#one-time-google-setup) below.
   button shows a red dot suggesting the tap — on cards and in the player.
 - **Playlists** — your playlists as a list with covers and video counts, and a
   field to filter them by name. Open one to see its videos with a sort selector
-  (playlist order, upload date newest/oldest first, or title), Play all (in the
+  (playlist order, upload date, length, or title), Play all (in the
   order on show), and Shuffle. Watch Later has the same Play all and Shuffle.
 - **Watch Later** — a real YouTube playlist the app creates and manages. Add or
   remove videos from any list; a video already saved shows a pressed

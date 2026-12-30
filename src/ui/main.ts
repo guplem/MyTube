@@ -11,6 +11,7 @@ import { shouldSuggestWatched } from "../shared/videoProgress";
 import { watchLaterAfterSeenToggle } from "../shared/watchLaterAfterSeen";
 import { pickDisplayTitle } from "../shared/dearrow";
 import { shouldOfferDismiss } from "../shared/dismissOffer";
+import { sortByLength } from "../shared/videoSort";
 import { shuffled } from "../shared/shuffle";
 import { sharedLinkFromParams, type SharedLink } from "../shared/sharedLink";
 import {
@@ -873,18 +874,22 @@ const ICON_SHUFFLE: string =
   '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>';
 
 // Sort orders offered on playlist screens. "playlist" keeps YouTube's own order.
-type SortKey = "playlist" | "newest" | "oldest" | "title";
+type SortKey =
+  "playlist" | "newest" | "oldest" | "shortest" | "longest" | "title";
 
 const SORT_OPTIONS: { key: SortKey; label: string }[] = [
   { key: "playlist", label: "Playlist order" },
   { key: "newest", label: "Upload date (newest first)" },
   { key: "oldest", label: "Upload date (oldest first)" },
+  { key: "shortest", label: "Length (shortest first)" },
+  { key: "longest", label: "Length (longest first)" },
   { key: "title", label: "Title (A–Z)" },
 ];
 
 // Returns a sorted copy; "playlist" keeps the original (YouTube) order.
 function sortVideos(videos: Video[], key: SortKey): Video[] {
   if (key === "playlist") return videos;
+  if (key === "shortest" || key === "longest") return sortByLength(videos, key);
   const sorted = videos.slice();
   if (key === "newest")
     sorted.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
