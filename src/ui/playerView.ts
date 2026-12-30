@@ -287,8 +287,8 @@ export function PlayerView(props: PlayerViewProps): PlayerController {
   let chapterTimer: number | null = null;
 
   // Resume progress: the playing position is persisted server-side (per user,
-  // so it syncs across devices) on an interval, on pause, on prev/next, and
-  // when the player unmounts; a finished video stores the PROGRESS_FINISHED
+  // so it syncs across devices) on an interval, on pause, on prev/next, when
+  // the page goes out of sight, and when the player unmounts; a finished video stores the PROGRESS_FINISHED
   // marker (full bar on cards, restart on replay). What qualifies as a
   // resumable position is decided by progressToStore
   // (src/shared/videoProgress.ts). lastSavedProgress dedupes the periodic
@@ -578,6 +578,13 @@ export function PlayerView(props: PlayerViewProps): PlayerController {
     }
   };
   document.addEventListener("fullscreenchange", onFullscreenChange);
+
+  // A locked phone or another app can freeze or drop the page with no further
+  // event, so save the position as soon as the page goes out of sight.
+  const onVisibilityChange = (): void => {
+    if (document.visibilityState === "hidden") saveProgress();
+  };
+  document.addEventListener("visibilitychange", onVisibilityChange);
 
   const title = document.createElement("h2");
   title.className = "player-title";
@@ -1690,8 +1697,8 @@ export function PlayerView(props: PlayerViewProps): PlayerController {
     ) {
       screenWakeLock.setWanted(false);
     }
-    // Pausing is the best "the user may be leaving" signal available inside
-    // the Apps Script iframe, so capture the position right away. Ending
+    // Pausing often means that the user is about to leave, so capture the
+    // position right away. Ending
     // saves too: progressToStore maps the final position to 0, clearing the
     // stored progress so a finished video restarts from the top.
     if (
@@ -1870,6 +1877,7 @@ export function PlayerView(props: PlayerViewProps): PlayerController {
     destroy: (): void => {
       destroyed = true;
       document.removeEventListener("fullscreenchange", onFullscreenChange);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       captionResizeObserver.disconnect();
       wideQuery.removeEventListener("change", onWideChange);
       screenWakeLock.release();
