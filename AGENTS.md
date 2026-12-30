@@ -308,6 +308,10 @@ total}`); the browser never holds the whole 1000+ video list. `VideoListView`
   stored position of a video played from the copy (`getVideoProgress`),
   because the copy's own can be days old. The feed copy has no date in its key, because the
   cutoff date moves every day.
+- **Build every filter field with `createFilterField`**
+  (`src/ui/filterField.ts`), and match with `filterByText`
+  (`src/shared/textFilter.ts`). It works only on a list that the browser holds in
+  full, so the feed has none: the browser holds one page of it.
 - **The line "23 videos · 6 h 40 min left" follows every tap.** Playlists and
   Watch Later show it in the toolbar. `listTotalLabel` in
   `src/shared/listTotal.ts` leaves out watched videos and the part before a

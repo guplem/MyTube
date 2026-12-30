@@ -119,6 +119,16 @@ export function skeletonSortToolbar(): HTMLElement {
   return toolbar;
 }
 
+/** Placeholder for the filter field above the history list. */
+export function skeletonFilterToolbar(): HTMLElement {
+  const toolbar = document.createElement("div");
+  toolbar.className = "feed-toolbar";
+  const filter = document.createElement("div");
+  filter.className = "skeleton filter-field";
+  toolbar.appendChild(filter);
+  return toolbar;
+}
+
 // Row widths cycled so the playlist placeholders look like titles of varied length.
 const PLAYLIST_ROW_WIDTHS = ["55%", "40%", "65%", "35%", "50%", "45%"];
 
@@ -133,7 +143,7 @@ export function skeletonPlaylistList(count: number = 6): HTMLElement {
   // The filter field's own size, so the rows start where the real ones do
   // (on a phone the field takes a row of its own).
   const filter = document.createElement("div");
-  filter.className = "skeleton playlists-filter";
+  filter.className = "skeleton filter-field";
   head.append(skeletonLine("8rem", "1.95rem"), filter);
   const list = document.createElement("div");
   list.className = "playlist-list";

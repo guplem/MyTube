@@ -11,6 +11,7 @@ import { shouldSuggestWatched } from "../shared/videoProgress";
 import { watchLaterAfterSeenToggle } from "../shared/watchLaterAfterSeen";
 import { pickDisplayTitle } from "../shared/dearrow";
 import { shouldOfferDismiss } from "../shared/dismissOffer";
+import { filterVideos } from "../shared/videoFilter";
 import { sortByLength } from "../shared/videoSort";
 import { shuffled } from "../shared/shuffle";
 import { sharedLinkFromParams, type SharedLink } from "../shared/sharedLink";
@@ -64,6 +65,7 @@ import type { PlaylistSummary } from "../shared/playlist";
 import { renderBuildStamp } from "./buildStamp";
 import { renderSponsorBlockCredit } from "./sponsorBlockCredit";
 import {
+  skeletonFilterToolbar,
   skeletonPlaylistList,
   skeletonPlayerView,
   skeletonSortToolbar,
@@ -77,6 +79,7 @@ import {
 } from "./listSnapshots";
 import { linkPreviewToFresh, markPreviewVideos } from "./previewTaps";
 import { createListTotal, paintListTotal } from "./listTotal";
+import { createFilterField, type FilterField } from "./filterField";
 import { createListUpdatePill } from "./listUpdatePill";
 import {
   feedSnapshotKey,
@@ -849,8 +852,16 @@ function showSettings(): void {
   app.appendChild(SettingsView(feedFilterChanged));
 }
 
-// Loads a Video[] and renders it with VideoListView. Shows placeholder cards
-// while loading (old content is cleared first) and a failure message on error.
+// The list message for a filter that matches nothing, or undefined with no
+// filter typed, which leaves the list its own message.
+function noMatchMessage(query: string): string | undefined {
+  const typed: string = query.trim();
+  return typed === "" ? undefined : "No video matches “" + typed + "”.";
+}
+
+// Loads a Video[] and renders it with VideoListView, under a filter field.
+// Shows placeholder cards while loading (old content is cleared first) and a
+// failure message on error.
 function renderVideoScreen(
   load: Promise<Video[]>,
   optionsFor: () => {
@@ -862,12 +873,31 @@ function renderVideoScreen(
   if (!app) return;
   const movedOn = navigationMovedOn();
   app.innerHTML = "";
-  app.appendChild(skeletonGrid());
+  app.append(skeletonFilterToolbar(), skeletonGrid());
   load
     .then((videos): void => {
       if (movedOn()) return;
+      const listHost: HTMLElement = document.createElement("div");
+      const renderList = (): void => {
+        const query: string = filter.query();
+        listHost.replaceChildren(
+          VideoListView(filterVideos(videos, query), {
+            ...optionsFor(),
+            emptyMessage: noMatchMessage(query),
+          }),
+        );
+      };
+      const filter: FilterField = createFilterField(
+        "Filter videos",
+        renderList,
+      );
+      const toolbar: HTMLElement = document.createElement("div");
+      toolbar.className = "feed-toolbar";
+      toolbar.appendChild(filter.element);
       app.innerHTML = "";
-      app.appendChild(VideoListView(videos, optionsFor()));
+      if (videos.length > 0) app.appendChild(toolbar);
+      app.appendChild(listHost);
+      renderList();
     })
     .catch((error: Error): void => {
       if (movedOn()) return;
@@ -924,9 +954,9 @@ function sortVideos(videos: Video[], key: SortKey): Video[] {
 
 // Like renderVideoScreen, but with a toolbar at the top: a sort-order
 // selector, Play all, Shuffle, and the count and time left of the videos that
-// pass inTotal. Re-sorting re-renders only the list. A tap
-// on a card, and Play all, queue the displayed order; Shuffle queues a random
-// order of the same videos.
+// pass inTotal, and a filter field. Re-sorting and typing re-render only the
+// list. A tap on a card, and Play all, queue the videos on show in their order;
+// Shuffle queues the same videos in a random order.
 //
 // With a preview (a saved copy, ADR 0011) the screen shows the copy at once,
 // with its toggles and play on but its paging off, and loads the fresh list behind it. The fresh list replaces
@@ -973,39 +1003,50 @@ function renderPlaylistScreen(
   label.append(document.createTextNode("Sort "), select);
 
   // Play all and Shuffle, to the right of Sort. Play all follows the order on
-  // show; Shuffle plays the whole list in a random order. The shuffled queue
+  // show; Shuffle plays the same videos in a random order. The shuffled queue
   // is not in the URL, so a reload of the player goes back to list order.
   const playAll: HTMLButtonElement = document.createElement("button");
   playAll.type = "button";
   playAll.className = "list-play list-play--primary";
   playAll.innerHTML = ICON_PLAY_ALL + "<span>Play all</span>";
-  playAll.title = "Play every video, in the order on show";
+  playAll.title = "Play the videos on show, in their order";
   playAll.addEventListener("click", (): void => {
-    optionsFor().onPlay(0, sortVideos(videos, currentSort));
+    optionsFor().onPlay(0, onShow(videos));
   });
   const shuffle: HTMLButtonElement = document.createElement("button");
   shuffle.type = "button";
   shuffle.className = "list-play";
   shuffle.innerHTML = ICON_SHUFFLE + "<span>Shuffle</span>";
-  shuffle.title = "Play every video, in a random order";
+  shuffle.title = "Play the videos on show, in a random order";
   shuffle.addEventListener("click", (): void => {
-    optionsFor().onPlay(0, shuffled(videos));
+    optionsFor().onPlay(0, shuffled(onShow(videos)));
   });
   const playGroup: HTMLElement = document.createElement("div");
   playGroup.className = "list-play-group";
   playGroup.append(playAll, shuffle);
   const total: HTMLElement = createListTotal((): Video[] =>
-    videos.filter(inTotal),
+    onShow(videos).filter(inTotal),
   );
-  toolbar.append(label, playGroup, total);
+  const filter: FilterField = createFilterField("Filter videos", renderList);
+  toolbar.append(label, playGroup, total, filter.element);
   const listHost = document.createElement("div");
 
+  // The part of a list that passes the filter, in the chosen order.
+  function onShow(list: Video[]): Video[] {
+    return sortVideos(filterVideos(list, filter.query()), currentSort);
+  }
+
   function renderList(): void {
+    const shown: Video[] = onShow(videos);
+    playAll.disabled = shown.length === 0;
+    shuffle.disabled = shown.length === 0;
+    paintListTotal();
     listHost.innerHTML = "";
     listHost.appendChild(
-      VideoListView(sortVideos(videos, currentSort), {
+      VideoListView(shown, {
         ...optionsFor(),
         inert,
+        emptyMessage: noMatchMessage(filter.query()),
       }),
     );
   }
@@ -1019,14 +1060,11 @@ function renderPlaylistScreen(
     videos = list;
     inert = asPreview;
     if (asPreview) markPreviewVideos(list);
-    playAll.disabled = list.length === 0;
-    shuffle.disabled = list.length === 0;
     if (!built) {
       app.innerHTML = "";
       app.append(toolbar, pill.element, listHost);
       built = true;
     }
-    paintListTotal();
     renderList();
   }
 
@@ -1051,10 +1089,10 @@ function renderPlaylistScreen(
         linkPreviewToFresh(previewBefore, preview.videos, fresh);
       if (movedOn()) return;
       if (preview && previewPainted) {
-        const shownIds: string[] = sortVideos(preview.videos, currentSort).map(
+        const shownIds: string[] = onShow(preview.videos).map(
           (video: Video): string => video.videoId,
         );
-        const freshIds: string[] = sortVideos(fresh, currentSort).map(
+        const freshIds: string[] = onShow(fresh).map(
           (video: Video): string => video.videoId,
         );
         // The copy keeps its paging off, so only its first page is on show.
